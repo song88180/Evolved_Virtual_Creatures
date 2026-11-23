@@ -3,9 +3,10 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Tuple
 
 from .brain_genes import BrainNeuron, coerce_neurons
+from .controller_spec import NeuralSpec
 from .genes import CONTROL_MODES, ConnectionGene, NodeGene
 from .mutation import GenotypeMutationMixin
 
@@ -24,6 +25,11 @@ class Genotype(GenotypeMutationMixin):
     global_neurons: List[BrainNeuron] = field(default_factory=list)
     archived_connections: Dict[str, ConnectionGene] = field(default_factory=dict)
     archived_nodes: Dict[str, NodeGene] = field(default_factory=dict)
+    # Neural control mode only: optional input features and the hidden-layer
+    # size shared by every joint network (see controller_spec.NeuralSpec).
+    # The defaults are the original layout.
+    neural_features: Tuple[str, ...] = ()
+    neural_hidden_size: int = 16
     _next_mutation_index: Dict[str, int] = field(
         default_factory=dict,
         init=False,
@@ -41,6 +47,9 @@ class Genotype(GenotypeMutationMixin):
 
     def __post_init__(self):
         self.global_neurons = coerce_neurons(self.global_neurons)
+        self.neural_features = NeuralSpec(
+            tuple(self.neural_features), self.neural_hidden_size
+        ).features
         if isinstance(self.archived_nodes, list):
             self.archived_nodes = {node.name: node for node in self.archived_nodes}
         if isinstance(self.archived_connections, list):
@@ -63,6 +72,11 @@ class Genotype(GenotypeMutationMixin):
         self.validate_references()
         self.rebuild_node_name_allocator()
         self.rebuild_connection_name_allocator()
+
+    @property
+    def neural_spec(self) -> NeuralSpec:
+        """The network shape every joint controller uses in neural mode."""
+        return NeuralSpec(self.neural_features, self.neural_hidden_size)
 
     def _normalize_connection_list(
         self, genes: List[ConnectionGene], base: str

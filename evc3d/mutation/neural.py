@@ -60,7 +60,7 @@ class NeuralMutationMixin(MutationSettings):
             connection.neural_b1,
             connection.neural_w2,
             connection.neural_b2,
-        ) = zero_neural_parameters(joint_type)
+        ) = zero_neural_parameters(joint_type, self.neural_spec)
         connection.neural_output_axes = self._default_neural_output_axes(
             connection,
             joint_type,
@@ -86,6 +86,7 @@ class NeuralMutationMixin(MutationSettings):
     ) -> bool:
         expected_w1, expected_b1, expected_w2, expected_b2 = zero_neural_parameters(
             joint_type,
+            self.neural_spec,
         )
         return (
             len(connection.neural_w1) == len(expected_w1)
@@ -116,8 +117,10 @@ class NeuralMutationMixin(MutationSettings):
         joint_type: str,
         random_source: random.Random,
     ) -> Tuple[Any, Any, Any, Any]:
-        input_dim = NEURAL_INPUT_DIMS[joint_type]
+        spec = self.neural_spec
+        input_dim = spec.input_dim(joint_type)
         output_dim = NEURAL_OUTPUT_DIMS[joint_type]
+        hidden_size = spec.hidden_size
 
         def sample() -> float:
             return random_source.gauss(0.0, self.NEURAL_INITIALIZATION_STD)
@@ -125,11 +128,11 @@ class NeuralMutationMixin(MutationSettings):
         return (
             tuple(
                 tuple(sample() for _ in range(input_dim))
-                for _ in range(NEURAL_HIDDEN_SIZE)
+                for _ in range(hidden_size)
             ),
-            tuple(sample() for _ in range(NEURAL_HIDDEN_SIZE)),
+            tuple(sample() for _ in range(hidden_size)),
             tuple(
-                tuple(sample() for _ in range(NEURAL_HIDDEN_SIZE))
+                tuple(sample() for _ in range(hidden_size))
                 for _ in range(output_dim)
             ),
             tuple(sample() for _ in range(output_dim)),
@@ -282,10 +285,15 @@ class NeuralMutationMixin(MutationSettings):
             elif joint_type != "ball":
                 connection.neural_output_axes = (self._normalized_axis(connection.axis),)
             return
-        if self._connection_neural_parameters_match_joint_type(connection, "hinge"):
+        migratable = not self.neural_spec.extra_dim_per_joint_type()
+        if migratable and self._connection_neural_parameters_match_joint_type(
+            connection, "hinge"
+        ):
             self._expand_single_axis_neural_parameters(connection, rng)
             return
-        if self._connection_neural_parameters_match_joint_type(connection, "ball"):
+        if migratable and self._connection_neural_parameters_match_joint_type(
+            connection, "ball"
+        ):
             self._contract_ball_neural_parameters(connection, rng)
             return
         self._initialize_connection_neural_parameters(connection, joint_type, rng)
@@ -310,7 +318,7 @@ class NeuralMutationMixin(MutationSettings):
                 migrated_w1[hidden_index][2 + component] = old_row[1] * axis_component
                 migrated_w1[hidden_index][5 + component] = old_row[2] * axis_component
             migrated_w1[hidden_index][8:17] = old_row[3:12]
-            migrated_w1[hidden_index][17] = old_row[12]
+            migrated_w1[hidden_index][17:] = old_row[12:]  # oscillator + extra features
         output_rows = [list(row) for row in new_w2]
         output_rows[0] = list(old_w2)
         output_biases = list(new_b2)
@@ -343,7 +351,7 @@ class NeuralMutationMixin(MutationSettings):
                 for component in range(3)
             )
             migrated_w1.append(
-                (old_row[0], position_weight, velocity_weight, *old_row[8:18])
+                (old_row[0], position_weight, velocity_weight, *old_row[8:])
             )
         connection.neural_w1 = tuple(migrated_w1)
         connection.neural_w2 = (connection.neural_w2[selected_index],)

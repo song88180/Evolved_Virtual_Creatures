@@ -642,7 +642,7 @@ def test_neural_observation_ends_with_global_oscillator():
     controller = builder.actuator_controllers[0]
     data.time = 0.25
 
-    observation = _neural_observation(model, data, controller)
+    observation = _neural_observation(model, data, controller, set(), None)
 
     assert controller.oscillator_freq == 3.0
     assert len(observation) == len(controller.neural_w1[0]) == 13

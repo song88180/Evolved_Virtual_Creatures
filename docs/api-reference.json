@@ -222,7 +222,7 @@
       "Genotype": {
         "Purpose": "Stores a genotype graph recipe plus archived genetic material for mutation reuse.",
         "Constructor": {
-          "Signature": "Genotype(root: str, nodes: Dict[str, NodeGene], connections: Dict[str, ConnectionGene] = <factory>, global_control_freq: float = 1.0, control_mode: str = neural, global_neurons: List[BrainNeuron] = <factory>, archived_connections: Dict[str, ConnectionGene] = <factory>, archived_nodes: Dict[str, NodeGene] = <factory>) -> None",
+          "Signature": "Genotype(root: str, nodes: Dict[str, NodeGene], connections: Dict[str, ConnectionGene] = <factory>, global_control_freq: float = 1.0, control_mode: str = neural, global_neurons: List[BrainNeuron] = <factory>, archived_connections: Dict[str, ConnectionGene] = <factory>, archived_nodes: Dict[str, NodeGene] = <factory>, neural_features: Tuple[str, ...] = (), neural_hidden_size: int = 16) -> None",
           "Parameters": {
             "root": {"Type": "str", "Default": "required", "Description": "Name of the node where phenotype expansion begins."},
             "nodes": {"Type": "Dict[str, NodeGene]", "Default": "required", "Description": "Active node genes keyed by node name."},
@@ -231,7 +231,9 @@
             "control_mode": {"Type": "str", "Default": "\"neural\"", "Description": "Global controller family for the genotype: neural, sine or graph."},
             "global_neurons": {"Type": "List[BrainNeuron]", "Default": "field(default_factory=...)", "Description": "Graph mode only: neurons shared by the whole creature, built once rather than per body part (dicts are accepted)."},
             "archived_connections": {"Type": "Dict[str, ConnectionGene]", "Default": "field(default_factory=dict)", "Description": "Inactive named connection genes retained as mutation templates."},
-            "archived_nodes": {"Type": "Dict[str, NodeGene]", "Default": "field(default_factory=dict)", "Description": "Inactive named node genes retained as mutation templates."}
+            "archived_nodes": {"Type": "Dict[str, NodeGene]", "Default": "field(default_factory=dict)", "Description": "Inactive named node genes retained as mutation templates."},
+            "neural_features": {"Type": "Tuple[str, ...]", "Default": "()", "Description": "Neural mode only: optional network features (cos, parent_angle, contact, prev_output, recurrent, norm, local, smooth). The default is the original layout."},
+            "neural_hidden_size": {"Type": "int", "Default": "16", "Description": "Neural mode only: hidden units in every joint network."}
           },
           "Raises": []
         },
@@ -242,7 +244,9 @@
           "global_control_freq": {"Type": "float", "Description": "Sine mode only. Base angular frequency in rad/s (not Hz) shared by all sine controllers; each joint's angular frequency is global_control_freq × its connection's control_freq."},
           "control_mode": {"Type": "str", "Description": "Global controller family used when building controllers."},
           "archived_connections": {"Type": "Dict[str, ConnectionGene]", "Description": "Archived connection templates."},
-          "archived_nodes": {"Type": "Dict[str, NodeGene]", "Description": "Archived node templates."}
+          "archived_nodes": {"Type": "Dict[str, NodeGene]", "Description": "Archived node templates."},
+          "neural_features": {"Type": "Tuple[str, ...]", "Description": "Optional neural network features shared by every joint network."},
+          "neural_hidden_size": {"Type": "int", "Description": "Hidden units in every joint network."}
         },
         "Methods": {
           "mutation": {
@@ -439,7 +443,7 @@
     "Classes": {},
     "Functions": {
       "build_genotype": {
-        "Signature": "build_genotype(root: str, nodes: GeneSpec | None = None, connections: GeneSpec | None = None, global_control_freq: float = 1.0, control_mode: str = neural, *, spec: GeneSpec | None = None) -> Genotype",
+        "Signature": "build_genotype(root: str, nodes: GeneSpec | None = None, connections: GeneSpec | None = None, global_control_freq: float = 1.0, control_mode: str = neural, *, spec: GeneSpec | None = None, neural_features: Sequence[str] = (), neural_hidden_size: int = 16) -> Genotype",
         "Purpose": "Build a concrete Genotype from normalized node and connection mappings.",
         "Parameters": {
           "root": {"Type": "str", "Default": "required", "Description": "Name of the root node."},
@@ -447,7 +451,9 @@
           "connections": {"Type": "GeneSpec | None", "Default": "None", "Description": "Mapping from connection names to connection fields."},
           "global_control_freq": {"Type": "float", "Default": "1.0", "Description": "Sine mode only. Base angular frequency in rad/s (not Hz) shared by all sine controllers; each joint's angular frequency is global_control_freq × its connection's control_freq."},
           "control_mode": {"Type": "str", "Default": "\"neural\"", "Description": "Global controller family for the returned genotype."},
-          "spec": {"Type": "GeneSpec | None", "Default": "None", "Description": "Legacy nested genotype specification with embedded children (alternative to nodes/connections)."}
+          "spec": {"Type": "GeneSpec | None", "Default": "None", "Description": "Legacy nested genotype specification with embedded children (alternative to nodes/connections)."},
+          "neural_features": {"Type": "Sequence[str]", "Default": "()", "Description": "Neural mode only: optional network features (see NeuralSpec)."},
+          "neural_hidden_size": {"Type": "int", "Default": "16", "Description": "Neural mode only: hidden units in every joint network."}
         },
         "Returns": {"Type": "Genotype", "Description": "A genotype with NodeGene and ConnectionGene objects linked according to spec."},
         "Raises": ["KeyError"],
@@ -483,6 +489,17 @@
         "Returns": {"Type": "Dict[str, Any]", "Description": "Dictionary with root, nodes, archived_connections, and archived_nodes."},
         "Raises": [],
         "Example": "data = genotype_to_dict(genotype)"
+      },
+      "configure_neural": {
+        "Signature": "configure_neural(genotype: Genotype, features: Sequence[str] = (), hidden_size: int = 16) -> Genotype",
+        "Purpose": "Return a copy of a neural genotype with a new network shape (extra input features and hidden size) and zero weights, so the creature starts motionless. Bodies are unchanged.",
+        "Parameters": {
+          "genotype": {"Type": "Genotype", "Default": "required", "Description": "A genotype in neural control mode."},
+          "features": {"Type": "Sequence[str]", "Default": "()", "Description": "Network features: cos, parent_angle, contact, prev_output, recurrent, norm, local, smooth."},
+          "hidden_size": {"Type": "int", "Default": "16", "Description": "Hidden units in every joint network."}
+        },
+        "Returns": {"Type": "Genotype", "Description": "Configured copy; the input is unchanged."},
+        "Raises": ["ValueError"]
       },
       "convert_control_mode": {
         "Signature": "convert_control_mode(genotype: Genotype, control_mode: str) -> Genotype",
@@ -590,7 +607,7 @@
       "ActuatorController": {
         "Purpose": "Per-joint controller record created by PhenotypeBuilder and applied each step by control.apply_controller. Defined in evc3d.control. One controller drives every motor of its joint: one for hinge or slide joints, three for ball joints.",
         "Constructor": {
-          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0) -> None",
+          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0, neural_spec: NeuralSpec | None = None) -> None",
           "Parameters": {
             "motor_names": {"Type": "tuple[str, ...]", "Default": "required", "Description": "Generated MuJoCo motor names for this joint, one per actuated axis."},
             "joint_name": {"Type": "str", "Default": "required", "Description": "Generated MuJoCo joint name the motors act on."},
@@ -604,7 +621,8 @@
             "amp": {"Type": "float", "Default": "0.0", "Description": "Sine control amplitude. Used only in sine mode."},
             "freq": {"Type": "float", "Default": "0.0", "Description": "Effective sine angular frequency in rad/s: Genotype.global_control_freq × the connection's control_freq (divide by 2π for Hz). Used only in sine mode."},
             "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset. Used only in sine mode."},
-            "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."}
+            "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."},
+            "neural_spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape (extra input features and hidden size) of the neural controller; None means the original layout."}
           },
           "Raises": []
         },
@@ -1159,6 +1177,20 @@
       "Related_Modules": ["evc3d.controller_spec", "evc3d.phenotype", "evc3d.scene", "evc3d.evaluation"]
     },
     "Classes": {
+      "NeuralRuntime": {
+        "Purpose": "Per-episode memory for neural controllers whose network uses prev_output, recurrent or smooth: each such joint's previous outputs and hidden activations. Create a new one for every episode (create_brain_runtime does).",
+        "Constructor": {
+          "Signature": "NeuralRuntime(controllers: 'list[ActuatorController]')",
+          "Parameters": {
+            "controllers": {"Type": "list[ActuatorController]", "Default": "required", "Description": "PhenotypeBuilder.actuator_controllers; only stateful neural controllers get memory."}
+          },
+          "Raises": []
+        },
+        "Attributes": {
+          "states": {"Type": "dict[str, dict[str, np.ndarray]]", "Description": "Memory per joint name, holding the last output and hidden vectors."}
+        },
+        "Methods": {}
+      },
       "BrainRuntime": {
         "Purpose": "Runs a compiled graph brain each control step: reads sensors, runs two brain steps (so signals cross several neurons with less delay), then writes effector controls scaled to each motor's ctrlrange. Holds all neuron state, so create a new one per episode.",
         "Constructor": {
@@ -1210,8 +1242,8 @@
     },
     "Functions": {
       "create_brain_runtime": {
-        "Signature": "create_brain_runtime(model: 'mujoco.MjModel', spec: 'BrainSpec | None', physics_substeps: 'int' = 1) -> \"'BrainRuntime | None'\"",
-        "Purpose": "Return a fresh brain runtime for one episode, or None when there is no graph brain. The brain updates once per control step of physics_substeps MuJoCo steps.",
+        "Signature": "create_brain_runtime(model: 'mujoco.MjModel', spec: 'BrainSpec | None', physics_substeps: 'int' = 1, controllers: 'list[ActuatorController] | None' = None) -> \"'BrainRuntime | NeuralRuntime | None'\"",
+        "Purpose": "Return fresh per-episode controller memory: a BrainRuntime for a graph brain (it updates once per control step of physics_substeps MuJoCo steps), a NeuralRuntime when the neural controllers use memory features, otherwise None.",
         "Parameters": {
           "model": {
             "Type": "mujoco.MjModel",
@@ -1227,11 +1259,16 @@
             "Type": "int",
             "Default": "1",
             "Description": "MuJoCo steps per control step."
+          },
+          "controllers": {
+            "Type": "list[ActuatorController] | None",
+            "Default": "None",
+            "Description": "PhenotypeBuilder.actuator_controllers; used to decide whether neural controllers need memory."
           }
         },
         "Returns": {
-          "Type": "'BrainRuntime | None'",
-          "Description": "A BrainRuntime or None."
+          "Type": "'BrainRuntime | NeuralRuntime | None'",
+          "Description": "A BrainRuntime, a NeuralRuntime, or None."
         },
         "Raises": []
       },
@@ -1270,6 +1307,44 @@
       "Related_Modules": ["evc3d.control", "evc3d.mutation", "evc3d.genotype_io", "evc3d.phenotype"]
     },
     "Classes": {
+      "NeuralSpec": {
+        "Purpose": "Shape of every joint network in a neural genotype: optional input features and the hidden-layer size. The default is the original layout (no features, 16 hidden units, 13 inputs for hinge and slide joints, 18 for ball joints). Input features append columns in this order: cos, parent_angle, contact, prev_output, recurrent. Value features norm, local and smooth keep the input size. Frozen dataclass.",
+        "Constructor": {
+          "Signature": "NeuralSpec(features: tuple[str, ...] = (), hidden_size: int = 16) -> None",
+          "Parameters": {
+            "features": {"Type": "tuple[str, ...]", "Default": "()", "Description": "Feature names: cos, parent_angle, contact, prev_output, recurrent (add inputs) and norm, local, smooth (change how inputs or outputs are computed). Stored in canonical order."},
+            "hidden_size": {"Type": "int", "Default": "16", "Description": "Hidden units; a positive integer."}
+          },
+          "Raises": ["ValueError"]
+        },
+        "Attributes": {
+          "features": {"Type": "tuple[str, ...]", "Description": "Enabled feature names in canonical order."},
+          "hidden_size": {"Type": "int", "Description": "Hidden units per network."}
+        },
+        "Methods": {
+          "has": {
+            "Signature": "has(feature: str) -> bool",
+            "Purpose": "Whether a feature is enabled.",
+            "Parameters": {"feature": {"Type": "str", "Default": "required", "Description": "Feature name."}},
+            "Returns": {"Type": "bool", "Description": "True when enabled."},
+            "Raises": []
+          },
+          "input_dim": {
+            "Signature": "input_dim(joint_type: str) -> int",
+            "Purpose": "Number of network inputs for a joint type: the base 13 (hinge, slide) or 18 (ball) plus one column per enabled input feature, with prev_output sized by the joint's outputs and recurrent by hidden_size.",
+            "Parameters": {"joint_type": {"Type": "str", "Default": "required", "Description": "hinge, slide, or ball."}},
+            "Returns": {"Type": "int", "Description": "Input count."},
+            "Raises": []
+          },
+          "extra_dim_per_joint_type": {
+            "Signature": "extra_dim_per_joint_type() -> bool",
+            "Purpose": "Whether the extra input block differs in size between joint types (true with prev_output). Hinge to ball conversion cannot carry weights over in that case.",
+            "Parameters": {},
+            "Returns": {"Type": "bool", "Description": "True when sizes differ by joint type."},
+            "Raises": []
+          }
+        }
+      },
       "SensorSpec": {
         "Purpose": "A sensor the compiled brain reads: a joint-angle sensor (one degree of freedom of a joint) or a contact sensor (one face of a body).",
         "Constructor": {
@@ -1454,9 +1529,9 @@
         "Methods": {}
       },
       "ActuatorController": {
-        "Purpose": "ActuatorController(motor_names: 'tuple[str, ...]', joint_name: 'str', joint_type: 'str', control_mode: 'str', ctrlranges: 'tuple[tuple[float, float], ...]', neural_w1: 'tuple[tuple[float, ...], ...]' = (), neural_b1: 'tuple[float, ...]' = (), neural_w2: 'tuple[tuple[float, ...], ...]' = (), neural_b2: 'tuple[float, ...]' = (), amp: 'float' = 0.0, freq: 'float' = 0.0, phase: 'float' = 0.0, oscillator_freq: 'float' = 0.0)",
+        "Purpose": "ActuatorController(motor_names: 'tuple[str, ...]', joint_name: 'str', joint_type: 'str', control_mode: 'str', ctrlranges: 'tuple[tuple[float, float], ...]', neural_w1: 'tuple[tuple[float, ...], ...]' = (), neural_b1: 'tuple[float, ...]' = (), neural_w2: 'tuple[tuple[float, ...], ...]' = (), neural_b2: 'tuple[float, ...]' = (), amp: 'float' = 0.0, freq: 'float' = 0.0, phase: 'float' = 0.0, oscillator_freq: 'float' = 0.0, neural_spec: 'NeuralSpec | None' = None)",
         "Constructor": {
-          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0) -> None",
+          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0, neural_spec: NeuralSpec | None = None) -> None",
           "Parameters": {
             "motor_names": {"Type": "tuple[str, ...]", "Default": "required", "Description": "Generated MuJoCo motor names for this joint, one per actuated axis."},
             "joint_name": {"Type": "str", "Default": "required", "Description": "Generated MuJoCo joint name."},
@@ -1470,7 +1545,8 @@
             "amp": {"Type": "float", "Default": "0.0", "Description": "Sine control amplitude."},
             "freq": {"Type": "float", "Default": "0.0", "Description": "Effective sine angular frequency in rad/s: Genotype.global_control_freq × the connection's control_freq (divide by 2π for Hz). Used only in sine mode."},
             "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset."},
-            "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."}
+            "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."},
+            "neural_spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape (extra input features and hidden size) of the neural controller; None means the original layout."}
           },
           "Raises": []
         },
@@ -1480,10 +1556,11 @@
     },
     "Functions": {
       "zero_neural_parameters": {
-        "Signature": "zero_neural_parameters(joint_type: str) -> tuple[tuple[tuple[float, ...], ...], tuple[float, ...], tuple[tuple[float, ...], ...], tuple[float, ...]]",
+        "Signature": "zero_neural_parameters(joint_type: str, spec: NeuralSpec | None = None) -> tuple[tuple[tuple[float, ...], ...], tuple[float, ...], tuple[tuple[float, ...], ...], tuple[float, ...]]",
         "Purpose": "Zero neural weights and biases sized for a joint type.",
         "Parameters": {
-          "joint_type": {"Type": "str", "Default": "required", "Description": "Joint type: free, fixed, hinge, slide, or ball."}
+          "joint_type": {"Type": "str", "Default": "required", "Description": "Joint type: free, fixed, hinge, slide, or ball."},
+          "spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape; None means the original layout."}
         },
         "Returns": {"Type": "tuple[tuple[tuple[float, ...], ...], tuple[float, ...], tuple[tuple[float, ...], ...], tuple[float, ...]]", "Description": "(w1, b1, w2, b2) of zeros."},
         "Raises": []
@@ -1499,14 +1576,15 @@
         "Raises": []
       },
       "normalized_neural_parameters": {
-        "Signature": "normalized_neural_parameters(joint_type: str, neural_w1: Sequence[Sequence[float]], neural_b1: Sequence[float], neural_w2: Sequence[Sequence[float]], neural_b2: Sequence[float]) -> tuple[tuple[tuple[float, ...], ...], tuple[float, ...], tuple[tuple[float, ...], ...], tuple[float, ...]]",
+        "Signature": "normalized_neural_parameters(joint_type: str, neural_w1: Sequence[Sequence[float]], neural_b1: Sequence[float], neural_w2: Sequence[Sequence[float]], neural_b2: Sequence[float], spec: NeuralSpec | None = None) -> tuple[tuple[tuple[float, ...], ...], tuple[float, ...], tuple[tuple[float, ...], ...], tuple[float, ...]]",
         "Purpose": "Validate neural weights for a joint type, or return zero weights if none are given.",
         "Parameters": {
           "joint_type": {"Type": "str", "Default": "required", "Description": "Joint type: free, fixed, hinge, slide, or ball."},
           "neural_w1": {"Type": "Sequence[Sequence[float]]", "Default": "required", "Description": "Neural hidden-layer weight matrix."},
           "neural_b1": {"Type": "Sequence[float]", "Default": "required", "Description": "Neural hidden-layer biases."},
           "neural_w2": {"Type": "Sequence[Sequence[float]]", "Default": "required", "Description": "Neural output-layer weight matrix."},
-          "neural_b2": {"Type": "Sequence[float]", "Default": "required", "Description": "Neural output-layer biases."}
+          "neural_b2": {"Type": "Sequence[float]", "Default": "required", "Description": "Neural output-layer biases."},
+          "spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape; None means the original layout."}
         },
         "Returns": {"Type": "tuple[tuple[tuple[float, ...], ...], tuple[float, ...], tuple[tuple[float, ...], ...], tuple[float, ...]]", "Description": "(w1, b1, w2, b2)."},
         "Raises": []

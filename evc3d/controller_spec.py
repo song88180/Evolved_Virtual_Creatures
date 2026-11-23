@@ -33,6 +33,76 @@ BALL_NEURAL_AXES = (
 )
 
 
+# Optional neural-network features, chosen per genotype (``Genotype.neural_features``).
+# Input features append columns after the base observation, in this order:
+#   cos         cos(oscillator), pairs with the base sin(oscillator) input
+#   parent_angle  angle of the nearest articulated ancestor joint
+#   contact     1 when the joint's child body touches the world (floor)
+#   prev_output the joint's previous motor outputs (1 or 3 values)
+#   recurrent   the previous hidden-layer activations (hidden_size values)
+# Value features keep the input size but change how it is computed:
+#   norm        squash velocities with tanh(v / scale) so they stay near unit range
+#   local       express root up/velocities in the root body's frame, not the world's
+#   smooth      low-pass the motor outputs (needs state, so it is a stateful feature)
+NEURAL_INPUT_FEATURES = ("cos", "parent_angle", "contact", "prev_output", "recurrent")
+NEURAL_VALUE_FEATURES = ("norm", "local", "smooth")
+NEURAL_STATEFUL_FEATURES = ("prev_output", "recurrent", "smooth")
+OUTPUT_SMOOTHING = 0.3  # smooth feature: output += OUTPUT_SMOOTHING * (target - output)
+
+
+@dataclass(frozen=True)
+class NeuralSpec:
+    """Shape of every joint network in a genotype: hidden size and optional features.
+
+    The default is the original layout (16 hidden units, no extra features), so
+    older genotypes keep their weights and behaviour.
+    """
+
+    features: tuple[str, ...] = ()
+    hidden_size: int = NEURAL_HIDDEN_SIZE
+
+    def __post_init__(self):
+        features = tuple(self.features)
+        unknown = [f for f in features if f not in NEURAL_INPUT_FEATURES + NEURAL_VALUE_FEATURES]
+        if unknown:
+            valid = ", ".join(NEURAL_INPUT_FEATURES + NEURAL_VALUE_FEATURES)
+            raise ValueError(f"Unknown neural feature(s) {unknown}; expected from: {valid}")
+        if len(set(features)) != len(features):
+            raise ValueError("neural features must not repeat")
+        ordered = tuple(
+            f for f in NEURAL_INPUT_FEATURES + NEURAL_VALUE_FEATURES if f in features
+        )
+        object.__setattr__(self, "features", ordered)
+        if isinstance(self.hidden_size, bool) or not isinstance(self.hidden_size, int) \
+                or self.hidden_size < 1:
+            raise ValueError("neural hidden_size must be a positive integer")
+
+    def has(self, feature: str) -> bool:
+        return feature in self.features
+
+    @property
+    def stateful(self) -> bool:
+        """True when the network needs per-episode state (see ``NeuralRuntime``)."""
+        return any(f in self.features for f in NEURAL_STATEFUL_FEATURES)
+
+    def input_dim(self, joint_type: str) -> int:
+        extra = 0
+        for feature in NEURAL_INPUT_FEATURES:
+            if feature not in self.features:
+                continue
+            if feature == "prev_output":
+                extra += NEURAL_OUTPUT_DIMS[joint_type]
+            elif feature == "recurrent":
+                extra += self.hidden_size
+            else:
+                extra += 1
+        return NEURAL_INPUT_DIMS[joint_type] + extra
+
+    def extra_dim_per_joint_type(self) -> bool:
+        """True when the extra input block differs in size between joint types."""
+        return "prev_output" in self.features
+
+
 @dataclass
 class ActuatorController:
     motor_names: tuple[str, ...]
@@ -48,22 +118,30 @@ class ActuatorController:
     freq: float = 0.0  # sine angular frequency in rad/s (divide by 2*pi for Hz)
     phase: float = 0.0
     oscillator_freq: float = 0.0  # neural mode: global oscillator rad/s
+    neural_spec: NeuralSpec | None = None  # None means the original layout
+
+    def __post_init__(self):
+        if self.neural_spec is None:
+            self.neural_spec = NeuralSpec()
 
 
 def zero_neural_parameters(
     joint_type: str,
+    spec: NeuralSpec | None = None,
 ) -> tuple[
     tuple[tuple[float, ...], ...],
     tuple[float, ...],
     tuple[tuple[float, ...], ...],
     tuple[float, ...],
 ]:
-    input_dim = NEURAL_INPUT_DIMS[joint_type]
+    spec = spec or NeuralSpec()
+    input_dim = spec.input_dim(joint_type)
     output_dim = NEURAL_OUTPUT_DIMS[joint_type]
+    hidden = spec.hidden_size
     return (
-        tuple((0.0,) * input_dim for _ in range(NEURAL_HIDDEN_SIZE)),
-        (0.0,) * NEURAL_HIDDEN_SIZE,
-        tuple((0.0,) * NEURAL_HIDDEN_SIZE for _ in range(output_dim)),
+        tuple((0.0,) * input_dim for _ in range(hidden)),
+        (0.0,) * hidden,
+        tuple((0.0,) * hidden for _ in range(output_dim)),
         (0.0,) * output_dim,
     )
 
@@ -74,21 +152,25 @@ def normalized_neural_parameters(
     neural_b1: Sequence[float],
     neural_w2: Sequence[Sequence[float]],
     neural_b2: Sequence[float],
+    spec: NeuralSpec | None = None,
 ) -> tuple[
     tuple[tuple[float, ...], ...],
     tuple[float, ...],
     tuple[tuple[float, ...], ...],
     tuple[float, ...],
 ]:
+    spec = spec or NeuralSpec()
     if not neural_w1 and not neural_b1 and not neural_w2 and not neural_b2:
-        return zero_neural_parameters(joint_type)
+        return zero_neural_parameters(joint_type, spec)
 
-    input_dim = NEURAL_INPUT_DIMS[joint_type]
+    input_dim = spec.input_dim(joint_type)
     output_dim = NEURAL_OUTPUT_DIMS[joint_type]
-    neural_w1 = pad_legacy_neural_w1(joint_type, neural_w1)
-    w1 = _normalize_matrix(neural_w1, NEURAL_HIDDEN_SIZE, input_dim, "neural_w1")
-    b1 = _normalize_vector(neural_b1, NEURAL_HIDDEN_SIZE, "neural_b1")
-    w2 = _normalize_matrix(neural_w2, output_dim, NEURAL_HIDDEN_SIZE, "neural_w2")
+    hidden = spec.hidden_size
+    if not spec.features:
+        neural_w1 = pad_legacy_neural_w1(joint_type, neural_w1)
+    w1 = _normalize_matrix(neural_w1, hidden, input_dim, "neural_w1")
+    b1 = _normalize_vector(neural_b1, hidden, "neural_b1")
+    w2 = _normalize_matrix(neural_w2, output_dim, hidden, "neural_w2")
     b2 = _normalize_vector(neural_b2, output_dim, "neural_b2")
     return w1, b1, w2, b2
 

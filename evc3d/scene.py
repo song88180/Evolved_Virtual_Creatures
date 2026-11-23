@@ -102,7 +102,10 @@ def prepare_scene(
     if root_body_id < 0:
         raise SceneBuildError(f"{root_body_name!r} was not found.")
     brain = create_brain_runtime(
-        model, builder.brain_spec, environment.physics_substeps
+        model,
+        builder.brain_spec,
+        environment.physics_substeps,
+        builder.actuator_controllers,
     )
     return Scene(
         model,

@@ -9,7 +9,7 @@ import numpy as np
 
 from .brain_functions import clamp_signal, evaluate_neuron, initial_state
 from .brain_genes import SENSOR_ANGLE
-from .controller_spec import ActuatorController, BrainSpec
+from .controller_spec import OUTPUT_SMOOTHING, ActuatorController, BrainSpec
 
 BRAIN_STEPS_PER_CONTROL_STEP = 2
 
@@ -29,15 +29,19 @@ def apply_controller(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     actuator_controllers: list[ActuatorController],
-    brain: "BrainRuntime | None" = None,
+    brain: "BrainRuntime | NeuralRuntime | None" = None,
 ) -> None:
     """Write ``data.ctrl`` for one control step.
 
     Graph-mode controllers are driven together by ``brain`` (a fresh
     ``BrainRuntime`` per episode), so they are skipped in the per-joint loop.
+    Neural controllers with memory take their state from ``brain`` when it is a
+    ``NeuralRuntime``.
     """
-    if brain is not None:
+    if isinstance(brain, BrainRuntime):
         brain.step(model, data)
+    neural_runtime = brain if isinstance(brain, NeuralRuntime) else None
+    floor_contact_bodies: set[int] | None = None
     for controller in actuator_controllers:
         if controller.control_mode == "graph":
             continue
@@ -45,7 +49,12 @@ def apply_controller(
         if controller.control_mode == "sine":
             _apply_sine_controller(data, actuator_ids, controller)
         elif controller.control_mode == "neural":
-            _apply_neural_controller(model, data, actuator_ids, controller)
+            if controller.neural_spec.has("contact") and floor_contact_bodies is None:
+                floor_contact_bodies = _floor_contact_bodies(model, data)
+            _apply_neural_controller(
+                model, data, actuator_ids, controller,
+                neural_runtime, floor_contact_bodies or set(),
+            )
         else:
             raise ValueError(f"Unknown control mode: {controller.control_mode!r}")
 
@@ -60,13 +69,52 @@ def _apply_sine_controller(
         data.ctrl[actuator_id] = value
 
 
+# Typical magnitudes used by the ``norm`` neural feature: tanh(value / scale).
+JOINT_VELOCITY_SCALE = 10.0  # rad/s or m/s; evolved walkers reach 30+ rad/s (p90)
+ROOT_LINEAR_VELOCITY_SCALE = 1.0  # m/s
+ROOT_ANGULAR_VELOCITY_SCALE = 3.0  # rad/s
+
+
+class NeuralRuntime:
+    """Per-episode memory of neural controllers that need it.
+
+    Holds each such joint's previous output and previous hidden activations
+    (for the ``prev_output``, ``recurrent`` and ``smooth`` features). Create a
+    new one for every episode.
+    """
+
+    def __init__(self, controllers: list[ActuatorController]):
+        self.states: dict[str, dict[str, np.ndarray]] = {
+            controller.joint_name: _fresh_neural_state(controller)
+            for controller in controllers
+            if controller.control_mode == "neural" and controller.neural_spec.stateful
+        }
+
+
+def _fresh_neural_state(controller: ActuatorController) -> dict[str, np.ndarray]:
+    return {
+        "output": np.zeros(len(controller.motor_names)),
+        "hidden": np.zeros(controller.neural_spec.hidden_size),
+    }
+
+
 def _apply_neural_controller(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     actuator_ids: list[int],
     controller: ActuatorController,
+    runtime: "NeuralRuntime | None" = None,
+    floor_contact_bodies: set[int] | None = None,
 ) -> None:
-    observation = _neural_observation(model, data, controller)
+    spec = controller.neural_spec
+    state = None
+    if spec.stateful:
+        state = runtime.states.get(controller.joint_name) if runtime else None
+        if state is None:  # no episode runtime: memory lasts one call only
+            state = _fresh_neural_state(controller)
+    observation = _neural_observation(
+        model, data, controller, floor_contact_bodies or set(), state
+    )
     hidden = np.tanh(
         np.asarray(controller.neural_w1, dtype=float) @ observation
         + np.asarray(controller.neural_b1, dtype=float)
@@ -75,6 +123,11 @@ def _apply_neural_controller(
         np.asarray(controller.neural_w2, dtype=float) @ hidden
         + np.asarray(controller.neural_b2, dtype=float)
     )
+    if state is not None:
+        if spec.has("smooth"):
+            raw_outputs = state["output"] + OUTPUT_SMOOTHING * (raw_outputs - state["output"])
+        state["output"] = raw_outputs
+        state["hidden"] = hidden
     for actuator_id, raw_output, ctrlrange in zip(
         actuator_ids,
         raw_outputs,
@@ -87,7 +140,11 @@ def _neural_observation(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     controller: ActuatorController,
+    floor_contact_bodies: set[int],
+    state: dict[str, np.ndarray] | None,
 ) -> np.ndarray:
+    """Network input: bias, joint state, root state, oscillator, then optional features."""
+    spec = controller.neural_spec
     joint_id = mujoco.mj_name2id(
         model,
         mujoco.mjtObj.mjOBJ_JOINT,
@@ -106,21 +163,76 @@ def _neural_observation(
         joint_velocity = data.qvel[qvel_adr:qvel_adr + 1]
 
     root_body_id = 1 if model.nbody > 1 else 0
-    root_up = data.xmat[root_body_id].reshape(3, 3)[:, 2]
+    root_rotation = data.xmat[root_body_id].reshape(3, 3)
     root_angular_velocity = data.cvel[root_body_id, :3]
     root_linear_velocity = data.cvel[root_body_id, 3:6]
+    if spec.has("local"):
+        # Gravity direction and velocities as the root body sees them.
+        root_up = root_rotation[2, :]
+        root_linear_velocity = root_rotation.T @ root_linear_velocity
+        root_angular_velocity = root_rotation.T @ root_angular_velocity
+    else:
+        root_up = root_rotation[:, 2]
+    if spec.has("norm"):
+        joint_velocity = np.tanh(joint_velocity / JOINT_VELOCITY_SCALE)
+        root_linear_velocity = np.tanh(root_linear_velocity / ROOT_LINEAR_VELOCITY_SCALE)
+        root_angular_velocity = np.tanh(root_angular_velocity / ROOT_ANGULAR_VELOCITY_SCALE)
 
-    return np.concatenate(
-        (
-            np.asarray((1.0,), dtype=float),
-            np.asarray(joint_position, dtype=float),
-            np.asarray(joint_velocity, dtype=float),
-            np.asarray(root_up, dtype=float),
-            np.asarray(root_linear_velocity, dtype=float),
-            np.asarray(root_angular_velocity, dtype=float),
-            np.asarray((math.sin(controller.oscillator_freq * data.time),), dtype=float),
-        )
-    )
+    parts = [
+        np.asarray((1.0,), dtype=float),
+        np.asarray(joint_position, dtype=float),
+        np.asarray(joint_velocity, dtype=float),
+        np.asarray(root_up, dtype=float),
+        np.asarray(root_linear_velocity, dtype=float),
+        np.asarray(root_angular_velocity, dtype=float),
+        np.asarray((math.sin(controller.oscillator_freq * data.time),), dtype=float),
+    ]
+    if spec.has("cos"):
+        parts.append(np.asarray((math.cos(controller.oscillator_freq * data.time),)))
+    if spec.has("parent_angle"):
+        parts.append(np.asarray((_parent_joint_angle(model, data, joint_id),)))
+    if spec.has("contact"):
+        child_body = int(model.jnt_bodyid[joint_id])
+        parts.append(np.asarray((1.0 if child_body in floor_contact_bodies else 0.0,)))
+    if spec.has("prev_output"):
+        parts.append(np.asarray(state["output"], dtype=float))
+    if spec.has("recurrent"):
+        parts.append(np.asarray(state["hidden"], dtype=float))
+    return np.concatenate(parts)
+
+
+def _parent_joint_angle(model: mujoco.MjModel, data: mujoco.MjData, joint_id: int) -> float:
+    """Angle of the nearest articulated joint above this joint's body (0 if none)."""
+    body = int(model.jnt_bodyid[joint_id])
+    parent = int(model.body_parentid[body])
+    while parent > 0:
+        first = int(model.body_jntadr[parent])
+        for joint in range(first, first + int(model.body_jntnum[parent])):
+            joint_type = int(model.jnt_type[joint])
+            adr = int(model.jnt_qposadr[joint])
+            if joint_type in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE):
+                return float(data.qpos[adr])
+            if joint_type == mujoco.mjtJoint.mjJNT_BALL:
+                rotation = _rotation_vector(data.qpos[adr:adr + 4])
+                return math.sqrt(sum(component * component for component in rotation))
+        parent = int(model.body_parentid[parent])
+    return 0.0
+
+
+def _floor_contact_bodies(model: mujoco.MjModel, data: mujoco.MjData) -> set[int]:
+    """Bodies currently touching the world (the floor): contacts with the world body."""
+    count = int(data.ncon)
+    if count == 0:
+        return set()
+    first = model.geom_bodyid[data.contact.geom1[:count]]
+    second = model.geom_bodyid[data.contact.geom2[:count]]
+    bodies: set[int] = set()
+    for a, b in zip(first, second):
+        if a == 0 and b != 0:
+            bodies.add(int(b))
+        elif b == 0 and a != 0:
+            bodies.add(int(a))
+    return bodies
 
 
 def _actuator_ids_for_controller(
@@ -150,15 +262,21 @@ def create_brain_runtime(
     model: mujoco.MjModel,
     spec: BrainSpec | None,
     physics_substeps: int = 1,
-) -> "BrainRuntime | None":
-    """Return a fresh brain for one episode, or None when there is no graph brain.
+    controllers: list[ActuatorController] | None = None,
+) -> "BrainRuntime | NeuralRuntime | None":
+    """Return fresh per-episode controller memory, or None when nothing needs any.
 
-    The brain updates once per control step, which is ``physics_substeps``
-    MuJoCo steps long.
+    A graph brain gets a ``BrainRuntime`` (updates once per control step, which
+    is ``physics_substeps`` MuJoCo steps long). Otherwise, when ``controllers``
+    include neural networks with memory features, a ``NeuralRuntime``.
     """
-    if spec is None:
-        return None
-    return BrainRuntime(model, spec, model.opt.timestep * physics_substeps)
+    if spec is not None:
+        return BrainRuntime(model, spec, model.opt.timestep * physics_substeps)
+    if controllers and any(
+        c.control_mode == "neural" and c.neural_spec.stateful for c in controllers
+    ):
+        return NeuralRuntime(controllers)
+    return None
 
 
 class BrainRuntime:

@@ -4,13 +4,14 @@ import copy
 from dataclasses import asdict
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping
+from typing import Any, Dict, Iterable, Mapping, Sequence
 import warnings
 
 from .brain_genes import BrainGene
 from .controller_spec import (
     BALL_NEURAL_AXES,
     NEURAL_INPUT_DIMS,
+    NeuralSpec,
     pad_legacy_neural_w1,
     zero_neural_parameters,
 )
@@ -54,6 +55,8 @@ def build_genotype(
     control_mode: str = "neural",
     *,
     spec: GeneSpec | None = None,
+    neural_features: Sequence[str] = (),
+    neural_hidden_size: int = 16,
 ) -> Genotype:
     """Build a genotype from normalized node and connection specifications."""
     if (
@@ -105,7 +108,10 @@ def build_genotype(
         if child not in node_genes:
             raise KeyError(f"Connection {name!r} targets unknown node {child!r}")
         data = _with_neural_defaults(
-            dict(spec), node_genes[str(child)].joint_type, control_mode
+            dict(spec),
+            node_genes[str(child)].joint_type,
+            control_mode,
+            NeuralSpec(tuple(neural_features), neural_hidden_size),
         )
         connection_genes[name] = ConnectionGene(name=name, **data)
 
@@ -115,6 +121,8 @@ def build_genotype(
         connections=connection_genes,
         global_control_freq=global_control_freq,
         control_mode=control_mode,
+        neural_features=tuple(neural_features),
+        neural_hidden_size=neural_hidden_size,
     )
 
 
@@ -153,6 +161,9 @@ def load_genotype_from_json(path: str | Path) -> Genotype:
         for name, spec in data.get("archived_nodes", {}).items()
     }
     all_nodes = {**archived_nodes, **nodes}
+    neural_spec = NeuralSpec(
+        tuple(data.get("neural_features", ())), data.get("neural_hidden_size", 16)
+    )
 
     def connection_map(specs: Mapping[str, Mapping[str, Any]]) -> Dict[str, ConnectionGene]:
         result = {}
@@ -161,7 +172,7 @@ def load_genotype_from_json(path: str | Path) -> Genotype:
             joint_type = all_nodes[str(child)].joint_type if child in all_nodes else "hinge"
             result[name] = ConnectionGene(
                 name=name,
-                **_with_neural_defaults(dict(spec), joint_type, control_mode),
+                **_with_neural_defaults(dict(spec), joint_type, control_mode, neural_spec),
             )
         return result
 
@@ -172,6 +183,8 @@ def load_genotype_from_json(path: str | Path) -> Genotype:
         global_control_freq=data.get("global_control_freq", 1.0),
         control_mode=control_mode,
         global_neurons=list(data.get("global_neurons", [])),
+        neural_features=neural_spec.features,
+        neural_hidden_size=neural_spec.hidden_size,
         archived_nodes=archived_nodes,
         archived_connections=connection_map(data.get("archived_connections", {})),
     )
@@ -210,10 +223,44 @@ def convert_control_mode(genotype: Genotype, control_mode: str) -> Genotype:
                     {"axis": connection.axis},
                     child.joint_type if child is not None else "hinge",
                     control_mode,
+                    converted.neural_spec,
                 )
             for field_name in NEURAL_FIELDS:
                 setattr(connection, field_name, neural.get(field_name, ()))
     return converted
+
+
+def configure_neural(
+    genotype: Genotype,
+    features: Sequence[str] = (),
+    hidden_size: int = 16,
+) -> Genotype:
+    """Return a copy of a neural genotype with a new network shape and zero weights.
+
+    Every connection (active and archived) gets zero-initialized tensors sized
+    for the new ``features`` and ``hidden_size``, so the creature starts
+    motionless; bodies are unchanged. Raises for a non-neural genotype.
+    """
+    if genotype.control_mode != "neural":
+        raise ValueError("configure_neural needs a genotype in neural control mode")
+    configured = copy.deepcopy(genotype)
+    spec = NeuralSpec(tuple(features), hidden_size)
+    configured.neural_features = spec.features
+    configured.neural_hidden_size = spec.hidden_size
+    all_nodes = {**configured.archived_nodes, **configured.nodes}
+    for connections in (configured.connections, configured.archived_connections):
+        for connection in connections.values():
+            child = all_nodes.get(connection.child)
+            joint_type = child.joint_type if child is not None else "hinge"
+            if joint_type not in NEURAL_INPUT_DIMS:
+                continue
+            (
+                connection.neural_w1,
+                connection.neural_b1,
+                connection.neural_w2,
+                connection.neural_b2,
+            ) = zero_neural_parameters(joint_type, spec)
+    return configured
 
 
 def save_genotype_to_json(genotype: Genotype, path: str | Path) -> None:
@@ -233,6 +280,8 @@ def genotype_to_dict(genotype: Genotype) -> Dict[str, Any]:
         "root": genotype.root,
         "global_control_freq": genotype.global_control_freq,
         "control_mode": genotype.control_mode,
+        "neural_features": list(genotype.neural_features),
+        "neural_hidden_size": genotype.neural_hidden_size,
         "global_neurons": [asdict(neuron) for neuron in genotype.global_neurons],
         "nodes": {name: _gene_to_dict(node) for name, node in genotype.nodes.items()},
         "connections": {
@@ -270,6 +319,7 @@ def _with_neural_defaults(
     connection_data: Mapping[str, Any],
     joint_type: str,
     control_mode: str,
+    neural_spec: NeuralSpec | None = None,
 ) -> Dict[str, Any]:
     normalized = dict(connection_data)
     if "orientation" not in normalized:
@@ -286,13 +336,18 @@ def _with_neural_defaults(
             normalized["neural_output_axes"] = (
                 tuple(normalized.get("axis", (0.0, 1.0, 0.0))),
             )
-    if "neural_w1" in normalized and joint_type in NEURAL_INPUT_DIMS:
+    neural_spec = neural_spec or NeuralSpec()
+    if (
+        "neural_w1" in normalized
+        and joint_type in NEURAL_INPUT_DIMS
+        and not neural_spec.features
+    ):
         normalized["neural_w1"] = pad_legacy_neural_w1(joint_type, normalized["neural_w1"])
     if joint_type == "fixed" or all(
         field in normalized for field in ("neural_w1", "neural_b1", "neural_w2", "neural_b2")
     ):
         return normalized
-    w1, b1, w2, b2 = zero_neural_parameters(joint_type)
+    w1, b1, w2, b2 = zero_neural_parameters(joint_type, neural_spec)
     normalized.setdefault("neural_w1", w1)
     normalized.setdefault("neural_b1", b1)
     normalized.setdefault("neural_w2", w2)

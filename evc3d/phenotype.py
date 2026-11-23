@@ -435,7 +435,7 @@ class PhenotypeBuilder:
         if control_mode == "neural":
             if incoming_conn is None:
                 neural_w1, neural_b1, neural_w2, neural_b2 = normalized_neural_parameters(
-                    joint_type, (), (), (), ()
+                    joint_type, (), (), (), (), self.genotype.neural_spec
                 )
             else:
                 neural_w1, neural_b1, neural_w2, neural_b2 = normalized_neural_parameters(
@@ -444,6 +444,7 @@ class PhenotypeBuilder:
                     incoming_conn.neural_b1,
                     incoming_conn.neural_w2,
                     incoming_conn.neural_b2,
+                    self.genotype.neural_spec,
                 )
 
         self.actuator_controllers.append(
@@ -461,6 +462,7 @@ class PhenotypeBuilder:
                 freq=control_freq,
                 phase=control_phase,
                 oscillator_freq=self.genotype.global_control_freq,
+                neural_spec=self.genotype.neural_spec,
             )
         )
 

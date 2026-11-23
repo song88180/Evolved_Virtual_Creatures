@@ -264,7 +264,9 @@ def _run_episode(
     actuator_ids = actuator_ids_for_controllers(model, builder.actuator_controllers)
     # Neuron state starts fresh for every episode, including the passive one.
     brain = (
-        create_brain_runtime(model, builder.brain_spec, physics_substeps)
+        create_brain_runtime(
+            model, builder.brain_spec, physics_substeps, builder.actuator_controllers
+        )
         if apply_controls
         else None
     )
