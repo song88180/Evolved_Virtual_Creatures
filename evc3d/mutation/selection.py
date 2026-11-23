@@ -154,7 +154,8 @@ class MutationSelectionMixin(MutationSettings):
         # registered separately below and only in neural mode.
         sine_mode = self.control_mode == "sine"
         mutable_parameters: List[Tuple[Any, ...]] = []
-        if sine_mode:
+        # Neural mode reads global_control_freq as its global oscillator.
+        if sine_mode or self.control_mode == "neural":
             mutable_parameters.append(("genotype", "global_control_freq"))
         if self.control_mode == "graph":
             mutable_parameters.extend(self._brain_parameter_paths())

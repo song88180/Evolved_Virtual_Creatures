@@ -618,3 +618,32 @@ def test_symmetric_rotated_children_attach_at_child_surface():
             f"limb_{index}_geom",
             (0.25, -0.5),
         )
+
+
+def test_neural_observation_ends_with_global_oscillator():
+    from evc3d.control import _neural_observation
+
+    genotype = tree_genotype(
+        root="body",
+        nodes={
+            "body": tree_node(
+                name="body",
+                size=(0.2, 0.2, 0.2),
+                joint_type="free",
+                children=[ConnectionGene(child="limb", axis=(0, 1, 0))],
+            ),
+            "limb": NodeGene(name="limb", size=(0.1, 0.1, 0.1), joint_type="hinge"),
+        },
+    )
+    genotype.global_control_freq = 3.0
+    builder = PhenotypeBuilder(genotype, make_definition(max_body_count=10))
+    model = mujoco.MjModel.from_xml_string(builder.build())
+    data = mujoco.MjData(model)
+    controller = builder.actuator_controllers[0]
+    data.time = 0.25
+
+    observation = _neural_observation(model, data, controller)
+
+    assert controller.oscillator_freq == 3.0
+    assert len(observation) == len(controller.neural_w1[0]) == 13
+    assert observation[-1] == pytest.approx(np.sin(3.0 * 0.25))

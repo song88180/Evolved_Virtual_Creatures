@@ -118,6 +118,7 @@ def _neural_observation(
             np.asarray(root_up, dtype=float),
             np.asarray(root_linear_velocity, dtype=float),
             np.asarray(root_angular_velocity, dtype=float),
+            np.asarray((math.sin(controller.oscillator_freq * data.time),), dtype=float),
         )
     )
 

@@ -590,7 +590,7 @@
       "ActuatorController": {
         "Purpose": "Per-joint controller record created by PhenotypeBuilder and applied each step by control.apply_controller. Defined in evc3d.control. One controller drives every motor of its joint: one for hinge or slide joints, three for ball joints.",
         "Constructor": {
-          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0) -> None",
+          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0) -> None",
           "Parameters": {
             "motor_names": {"Type": "tuple[str, ...]", "Default": "required", "Description": "Generated MuJoCo motor names for this joint, one per actuated axis."},
             "joint_name": {"Type": "str", "Default": "required", "Description": "Generated MuJoCo joint name the motors act on."},
@@ -603,7 +603,8 @@
             "neural_b2": {"Type": "tuple[float, ...]", "Default": "()", "Description": "Neural output biases. Used only in neural mode."},
             "amp": {"Type": "float", "Default": "0.0", "Description": "Sine control amplitude. Used only in sine mode."},
             "freq": {"Type": "float", "Default": "0.0", "Description": "Effective sine angular frequency in rad/s: Genotype.global_control_freq × the connection's control_freq (divide by 2π for Hz). Used only in sine mode."},
-            "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset. Used only in sine mode."}
+            "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset. Used only in sine mode."},
+            "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."}
           },
           "Raises": []
         },
@@ -1453,9 +1454,9 @@
         "Methods": {}
       },
       "ActuatorController": {
-        "Purpose": "ActuatorController(motor_names: 'tuple[str, ...]', joint_name: 'str', joint_type: 'str', control_mode: 'str', ctrlranges: 'tuple[tuple[float, float], ...]', neural_w1: 'tuple[tuple[float, ...], ...]' = (), neural_b1: 'tuple[float, ...]' = (), neural_w2: 'tuple[tuple[float, ...], ...]' = (), neural_b2: 'tuple[float, ...]' = (), amp: 'float' = 0.0, freq: 'float' = 0.0, phase: 'float' = 0.0)",
+        "Purpose": "ActuatorController(motor_names: 'tuple[str, ...]', joint_name: 'str', joint_type: 'str', control_mode: 'str', ctrlranges: 'tuple[tuple[float, float], ...]', neural_w1: 'tuple[tuple[float, ...], ...]' = (), neural_b1: 'tuple[float, ...]' = (), neural_w2: 'tuple[tuple[float, ...], ...]' = (), neural_b2: 'tuple[float, ...]' = (), amp: 'float' = 0.0, freq: 'float' = 0.0, phase: 'float' = 0.0, oscillator_freq: 'float' = 0.0)",
         "Constructor": {
-          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0) -> None",
+          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0) -> None",
           "Parameters": {
             "motor_names": {"Type": "tuple[str, ...]", "Default": "required", "Description": "Generated MuJoCo motor names for this joint, one per actuated axis."},
             "joint_name": {"Type": "str", "Default": "required", "Description": "Generated MuJoCo joint name."},
@@ -1468,7 +1469,8 @@
             "neural_b2": {"Type": "tuple[float, ...]", "Default": "()", "Description": "Neural output-layer biases."},
             "amp": {"Type": "float", "Default": "0.0", "Description": "Sine control amplitude."},
             "freq": {"Type": "float", "Default": "0.0", "Description": "Effective sine angular frequency in rad/s: Genotype.global_control_freq × the connection's control_freq (divide by 2π for Hz). Used only in sine mode."},
-            "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset."}
+            "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset."},
+            "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."}
           },
           "Raises": []
         },
@@ -1484,6 +1486,16 @@
           "joint_type": {"Type": "str", "Default": "required", "Description": "Joint type: free, fixed, hinge, slide, or ball."}
         },
         "Returns": {"Type": "tuple[tuple[tuple[float, ...], ...], tuple[float, ...], tuple[tuple[float, ...], ...], tuple[float, ...]]", "Description": "(w1, b1, w2, b2) of zeros."},
+        "Raises": []
+      },
+      "pad_legacy_neural_w1": {
+        "Signature": "pad_legacy_neural_w1(joint_type: str, neural_w1: Sequence[Sequence[float]]) -> Sequence[Sequence[float]]",
+        "Purpose": "Append a zero global-oscillator column to first-layer weight rows saved before that input existed; other matrices pass through unchanged.",
+        "Parameters": {
+          "joint_type": {"Type": "str", "Default": "required", "Description": "Joint type: hinge, slide, or ball."},
+          "neural_w1": {"Type": "Sequence[Sequence[float]]", "Default": "required", "Description": "Neural hidden-layer weight matrix."}
+        },
+        "Returns": {"Type": "Sequence[Sequence[float]]", "Description": "The padded matrix, or the input unchanged."},
         "Raises": []
       },
       "normalized_neural_parameters": {

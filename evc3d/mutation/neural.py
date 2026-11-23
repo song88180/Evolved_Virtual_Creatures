@@ -310,6 +310,7 @@ class NeuralMutationMixin(MutationSettings):
                 migrated_w1[hidden_index][2 + component] = old_row[1] * axis_component
                 migrated_w1[hidden_index][5 + component] = old_row[2] * axis_component
             migrated_w1[hidden_index][8:17] = old_row[3:12]
+            migrated_w1[hidden_index][17] = old_row[12]
         output_rows = [list(row) for row in new_w2]
         output_rows[0] = list(old_w2)
         output_biases = list(new_b2)
@@ -342,7 +343,7 @@ class NeuralMutationMixin(MutationSettings):
                 for component in range(3)
             )
             migrated_w1.append(
-                (old_row[0], position_weight, velocity_weight, *old_row[8:17])
+                (old_row[0], position_weight, velocity_weight, *old_row[8:18])
             )
         connection.neural_w1 = tuple(migrated_w1)
         connection.neural_w2 = (connection.neural_w2[selected_index],)

@@ -741,7 +741,7 @@ def test_new_connection_randomly_initializes_neural_tensors():
     connection = genotype.outgoing_connections("body")[0]
 
     assert len(connection.neural_w1) == 16
-    assert len(connection.neural_w1[0]) == 12
+    assert len(connection.neural_w1[0]) == 13
     assert len(connection.neural_w2) == 1
     assert any(value != 0.0 for row in connection.neural_w1 for value in row)
     assert any(value != 0.0 for value in connection.neural_b1)
@@ -784,7 +784,7 @@ def test_fixed_joint_inherits_compatible_tensor_or_randomly_initializes():
 def test_hinge_to_ball_expands_tensor_and_preserves_axis_output():
     genotype, connection = _neural_hinge_genotype()
     connection.axis = (0.0, 0.0, -2.0)
-    row = (1.0, 2.0, 3.0, *tuple(float(i) for i in range(4, 13)))
+    row = (1.0, 2.0, 3.0, *tuple(float(i) for i in range(4, 14)))
     connection.neural_w1 = tuple(row for _ in range(16))
     connection.neural_w2 = (tuple(float(i) for i in range(16)),)
     connection.neural_b2 = (2.5,)
@@ -802,6 +802,7 @@ def test_hinge_to_ball_expands_tensor_and_preserves_axis_output():
     assert connection.neural_w1[0][2:5] == (0.0, 0.0, -2.0)
     assert connection.neural_w1[0][5:8] == (0.0, 0.0, -3.0)
     assert connection.neural_w1[0][8:17] == row[3:12]
+    assert connection.neural_w1[0][17] == row[12]
     assert len(connection.neural_w2) == 3
 
 
@@ -835,6 +836,7 @@ def test_ball_to_hinge_keeps_seeded_output_and_its_direction():
     assert connection.neural_w2[0][0] == selected * 100
     assert connection.neural_b2 == ((10.0, 20.0, 30.0)[selected],)
     assert connection.neural_w1[0][3:12] == old_w1[0][8:17]
+    assert connection.neural_w1[0][12] == old_w1[0][17]
 
 
 MUTABLE_NODE_FIELDS = {"size", "joint_type", "shape", "orientation"}
@@ -971,14 +973,14 @@ def test_non_topology_mutations_only_register_body_count_stable_fields():
 
 
 @pytest.mark.parametrize("allow_topology_mutations", [False, True])
-def test_neural_mode_does_not_register_dormant_sine_fields(allow_topology_mutations):
+def test_neural_mode_registers_global_oscillator_but_not_sine_fields(allow_topology_mutations):
     genotype, _ = _mutable_effect_genotype("axis")
     assert genotype.control_mode == "neural"
     paths, _, connection_fields = _registered_fields(
         genotype, allow_topology_mutations=allow_topology_mutations
     )
 
-    assert ("genotype", "global_control_freq") not in paths
+    assert ("genotype", "global_control_freq") in paths
     assert not connection_fields & SINE_CONTROL_FIELDS
     assert connection_fields & NEURAL_CONTROL_FIELDS == NEURAL_CONTROL_FIELDS
 

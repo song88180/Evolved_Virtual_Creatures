@@ -309,7 +309,7 @@ def test_missing_neural_fields_load_as_zero_neural_controller(tmp_path):
 
     assert genotype.control_mode == "neural"
     assert len(connection.neural_w1) == 16
-    assert len(connection.neural_w1[0]) == 12
+    assert len(connection.neural_w1[0]) == 13
     assert len(connection.neural_w2) == 1
     assert len(connection.neural_w2[0]) == 16
     assert all(value == 0.0 for row in connection.neural_w1 for value in row)
@@ -499,3 +499,35 @@ def test_convert_to_same_control_mode_keeps_parameters():
     assert converted is not original
     assert converted.connections["body_to_limb"].control_amp == 0.4
     assert converted.global_control_freq == 2.5
+
+
+def test_legacy_neural_weights_gain_zero_oscillator_column(tmp_path):
+    genotype_path = tmp_path / "legacy.json"
+    genotype_path.write_text(json.dumps({
+        "root": "body",
+        "nodes": {
+            "body": {
+                "size": [0.2, 0.2, 0.2],
+                "joint_type": "free",
+                "child_connections": ["body_to_limb"],
+            },
+            "limb": {"size": [0.1, 0.1, 0.1], "joint_type": "hinge"},
+        },
+        "control_mode": "neural",
+        "connections": {
+            "body_to_limb": {
+                "child": "limb",
+                "axis": [0, 1, 0],
+                "neural_w1": [[1.0] * 12 for _ in range(16)],
+                "neural_b1": [0.0] * 16,
+                "neural_w2": [[0.0] * 16],
+                "neural_b2": [0.0],
+            }
+        },
+    }))
+
+    connection = load_genotype_from_json(genotype_path).outgoing_connections("body")[0]
+
+    assert all(len(row) == 13 for row in connection.neural_w1)
+    assert connection.neural_w1[0][:12] == (1.0,) * 12
+    assert connection.neural_w1[0][12] == 0.0

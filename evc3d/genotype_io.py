@@ -8,7 +8,12 @@ from typing import Any, Dict, Iterable, Mapping
 import warnings
 
 from .brain_genes import BrainGene
-from .controller_spec import BALL_NEURAL_AXES, zero_neural_parameters
+from .controller_spec import (
+    BALL_NEURAL_AXES,
+    NEURAL_INPUT_DIMS,
+    pad_legacy_neural_w1,
+    zero_neural_parameters,
+)
 from .genes import (
     CONTROL_MODES,
     MAX_BODY_SIZE,
@@ -281,6 +286,8 @@ def _with_neural_defaults(
             normalized["neural_output_axes"] = (
                 tuple(normalized.get("axis", (0.0, 1.0, 0.0))),
             )
+    if "neural_w1" in normalized and joint_type in NEURAL_INPUT_DIMS:
+        normalized["neural_w1"] = pad_legacy_neural_w1(joint_type, normalized["neural_w1"])
     if joint_type == "fixed" or all(
         field in normalized for field in ("neural_w1", "neural_b1", "neural_w2", "neural_b2")
     ):

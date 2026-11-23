@@ -14,10 +14,12 @@ from typing import Sequence
 
 
 NEURAL_HIDDEN_SIZE = 16
+# The last input of every network is the global oscillator,
+# ``sin(Genotype.global_control_freq * time)``, shared by all joints.
 NEURAL_INPUT_DIMS = {
-    "hinge": 12,
-    "slide": 12,
-    "ball": 17,
+    "hinge": 13,
+    "slide": 13,
+    "ball": 18,
 }
 NEURAL_OUTPUT_DIMS = {
     "hinge": 1,
@@ -45,6 +47,7 @@ class ActuatorController:
     amp: float = 0.0
     freq: float = 0.0  # sine angular frequency in rad/s (divide by 2*pi for Hz)
     phase: float = 0.0
+    oscillator_freq: float = 0.0  # neural mode: global oscillator rad/s
 
 
 def zero_neural_parameters(
@@ -82,11 +85,23 @@ def normalized_neural_parameters(
 
     input_dim = NEURAL_INPUT_DIMS[joint_type]
     output_dim = NEURAL_OUTPUT_DIMS[joint_type]
+    neural_w1 = pad_legacy_neural_w1(joint_type, neural_w1)
     w1 = _normalize_matrix(neural_w1, NEURAL_HIDDEN_SIZE, input_dim, "neural_w1")
     b1 = _normalize_vector(neural_b1, NEURAL_HIDDEN_SIZE, "neural_b1")
     w2 = _normalize_matrix(neural_w2, output_dim, NEURAL_HIDDEN_SIZE, "neural_w2")
     b2 = _normalize_vector(neural_b2, output_dim, "neural_b2")
     return w1, b1, w2, b2
+
+
+def pad_legacy_neural_w1(
+    joint_type: str,
+    neural_w1: Sequence[Sequence[float]],
+) -> Sequence[Sequence[float]]:
+    """Append a zero oscillator column to first-layer rows that predate it."""
+    legacy_width = NEURAL_INPUT_DIMS[joint_type] - 1
+    if neural_w1 and all(len(row) == legacy_width for row in neural_w1):
+        return tuple((*row, 0.0) for row in neural_w1)
+    return neural_w1
 
 
 def _normalize_matrix(

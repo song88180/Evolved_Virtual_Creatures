@@ -460,6 +460,7 @@ class PhenotypeBuilder:
                 amp=control_amp,
                 freq=control_freq,
                 phase=control_phase,
+                oscillator_freq=self.genotype.global_control_freq,
             )
         )
 
