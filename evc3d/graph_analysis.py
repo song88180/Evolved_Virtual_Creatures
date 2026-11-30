@@ -122,3 +122,38 @@ class GenotypeGraphAnalyzer:
         self.memoized_counts[state] = total_bodies
         return total_bodies
 
+
+
+def count_eye_instances(genotype: Genotype, max_body_count: int = 500) -> int:
+    """Number of eye parts the phenotype would generate (0 if it cannot be built).
+
+    Counts through recursion and symmetry exactly like
+    ``GenotypeGraphAnalyzer`` counts bodies, without building the phenotype.
+    """
+    try:
+        GenotypeGraphAnalyzer(genotype, max_body_count).validate()
+    except PhenotypeBuildAbort:
+        return 0
+    memo: Dict[Tuple[str, Tuple[Tuple[str, int], ...]], int] = {}
+
+    def count(node_name: str, current_depths: Dict[str, int]) -> int:
+        state = (node_name, tuple(sorted(current_depths.items())))
+        if state in memo:
+            return memo[state]
+        node = genotype.nodes[node_name]
+        node_depth = current_depths.get(node.name, 0) + 1
+        next_depths = dict(current_depths)
+        next_depths[node.name] = node_depth
+        total = 1 if node.part == "eye" else 0
+        for connection_name in node.child_connections:
+            connection = genotype.connections[connection_name]
+            if connection.terminal_only and node_depth < node.recursive_limit:
+                continue
+            child = genotype.nodes[connection.child]
+            if next_depths.get(child.name, 0) >= child.recursive_limit:
+                continue
+            total += (2 ** len(connection.symmetry)) * count(child.name, next_depths)
+        memo[state] = total
+        return total
+
+    return count(genotype.root, {})

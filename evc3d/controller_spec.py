@@ -103,6 +103,18 @@ class NeuralSpec:
         return "prev_output" in self.features
 
 
+@dataclass(frozen=True)
+class EyeSpec:
+    """One generated eye: its MuJoCo body and the sign that mirrors its readings.
+
+    ``reflection_determinant`` is -1 for an eye built through an odd number of
+    symmetry reflections, else 1 (see ``evc3d.light``).
+    """
+
+    body_name: str
+    reflection_determinant: float = 1.0
+
+
 @dataclass
 class ActuatorController:
     motor_names: tuple[str, ...]
@@ -119,6 +131,9 @@ class ActuatorController:
     phase: float = 0.0
     oscillator_freq: float = 0.0  # neural mode: global oscillator rad/s
     neural_spec: NeuralSpec | None = None  # None means the original layout
+    # Neural mode: first-layer weights for the eyes' light signals (see
+    # ConnectionGene.neural_eye_w1); empty when the joint ignores the eyes.
+    neural_eye_w1: tuple[tuple[float, ...], ...] = ()
 
     def __post_init__(self):
         if self.neural_spec is None:
@@ -226,12 +241,14 @@ def _normalize_vector(
 
 @dataclass(frozen=True)
 class SensorSpec:
-    kind: str  # "angle" or "contact"
+    kind: str  # "angle", "contact" or "light"
     joint_name: str = ""  # angle sensors
     joint_type: str = ""
     index: int = 0  # angle sensors: joint degree of freedom
-    body_name: str = ""  # contact sensors
+    body_name: str = ""  # contact and light sensors
     face: str = ""
+    channel: str = ""  # light sensors: "light", "lightaz" or "lightel"
+    reflection_determinant: float = 1.0  # light sensors (see EyeSpec)
 
 
 @dataclass(frozen=True)

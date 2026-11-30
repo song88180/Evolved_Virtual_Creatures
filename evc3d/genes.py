@@ -15,6 +15,14 @@ CHILD_JOINT_TYPES = ("fixed", *ARTICULATED_JOINT_TYPES)
 JOINT_TYPES = ("free", *CHILD_JOINT_TYPES)
 BODY_SHAPES = ("box", "ellipsoid", "capsule", "cylinder")
 ROUND_BODY_SHAPES = ("capsule", "cylinder")
+# Part types. Only eyes sense light (see evc3d.light), and for now an eye is
+# always a sphere and only eyes may be spheres. BODY_SHAPES stays the list body
+# parts mutate among, so tasks without eyes keep their random choices.
+BODY_PART = "body"
+EYE_PART = "eye"
+PART_TYPES = (BODY_PART, EYE_PART)
+EYE_SHAPE = "sphere"
+ALL_SHAPES = (*BODY_SHAPES, EYE_SHAPE)
 MIN_BODY_SIZE = 0.01
 MAX_BODY_SIZE = 1.0
 CONTROL_MODES = ("neural", "sine", "graph")
@@ -67,6 +75,9 @@ def normalize_size(
     if shape in ROUND_BODY_SHAPES:
         radius = min(normalized[1], normalized[2])
         normalized = (normalized[0], radius, radius)
+    elif shape == EYE_SHAPE:
+        # A sphere has one size: its radius, stored in size[0].
+        normalized = (normalized[0],) * 3
     return normalized
 
 
@@ -158,6 +169,11 @@ class ConnectionGene:
     neural_b2: Tuple[float, ...] = ()
     neural_output_axes: Tuple[Tuple[float, float, float], ...] = ()
     orientation: Tuple[float, float, float] = IDENTITY_ORIENTATION
+    # Neural mode only: first-layer weights for the eyes' light signals,
+    # hidden_size rows of 3 columns per eye in build order (see
+    # evc3d.light.LIGHT_SIGNALS_PER_EYE). Missing columns read as zero, so
+    # an eye the weights do not cover yet is ignored until mutation grows them.
+    neural_eye_w1: Tuple[Tuple[float, ...], ...] = ()
 
     def __post_init__(self):
         if self.parent_face not in ATTACHMENT_FACES:
@@ -181,6 +197,9 @@ class ConnectionGene:
         self.neural_b1 = normalize_numeric_vector(self.neural_b1, "neural_b1")
         self.neural_w2 = normalize_numeric_matrix(self.neural_w2, "neural_w2")
         self.neural_b2 = normalize_numeric_vector(self.neural_b2, "neural_b2")
+        self.neural_eye_w1 = normalize_numeric_matrix(self.neural_eye_w1, "neural_eye_w1")
+        if len({len(row) for row in self.neural_eye_w1}) > 1:
+            raise ValueError("neural_eye_w1 rows must all have the same length")
         self.neural_output_axes = normalize_numeric_matrix(
             self.neural_output_axes,
             "neural_output_axes",
@@ -223,15 +242,27 @@ class NodeGene:
     shape: str = "box"
     # Graph control mode only: this part's local neurons and joint effectors.
     brain: BrainGene = field(default_factory=BrainGene)
+    # "body" or "eye". Eyes sense light and must be spheres (EYE_SHAPE).
+    part: str = BODY_PART
 
     def __post_init__(self):
         if isinstance(self.brain, dict):
             self.brain = BrainGene(**self.brain)
-        if self.shape not in BODY_SHAPES:
-            valid_shapes = ", ".join(BODY_SHAPES)
+        if self.part not in PART_TYPES:
+            raise ValueError(
+                f"Unknown part type {self.part!r}; expected one of "
+                f"{', '.join(PART_TYPES)}"
+            )
+        if self.shape not in ALL_SHAPES:
+            valid_shapes = ", ".join(ALL_SHAPES)
             raise ValueError(
                 f"Unknown body shape {self.shape!r}; expected one of "
                 f"{valid_shapes}"
+            )
+        if (self.part == EYE_PART) != (self.shape == EYE_SHAPE):
+            raise ValueError(
+                f"An eye part must have shape {EYE_SHAPE!r}, and only eyes may; "
+                f"got part {self.part!r} with shape {self.shape!r}"
             )
         self.size = normalize_size(self.size, self.shape)
         self.orientation = normalize_orientation(self.orientation)

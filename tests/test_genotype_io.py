@@ -1,6 +1,7 @@
 """Tests for evc3d.genotype_io: JSON loading, validation, migration, saving, and control-mode conversion."""
 
 import json
+from pathlib import Path
 import warnings
 
 import pytest
@@ -531,3 +532,34 @@ def test_legacy_neural_weights_gain_zero_oscillator_column(tmp_path):
     assert all(len(row) == 13 for row in connection.neural_w1)
     assert connection.neural_w1[0][:12] == (1.0,) * 12
     assert connection.neural_w1[0][12] == 0.0
+
+
+def test_eye_parts_and_eye_weights_round_trip_and_old_json_loads_as_body(tmp_path):
+    from evc3d.genotype_io import load_genotype_from_json, save_genotype_to_json
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_neural.json")
+    assert genotype.nodes["eye"].part == "eye"
+    assert genotype.nodes["eye"].shape == "sphere"
+    genotype.connections["eye_connection"].neural_eye_w1 = ((0.5, -0.5, 1.0),)
+    path = tmp_path / "eyed.json"
+    save_genotype_to_json(genotype, path)
+    loaded = load_genotype_from_json(path)
+    assert loaded.nodes["eye"].part == "eye"
+    assert loaded.connections["eye_connection"].neural_eye_w1 == ((0.5, -0.5, 1.0),)
+
+    # Genotypes saved before eyes existed have neither field.
+    data = json.loads(Path("examples/example_genotype.json").read_text())
+    assert all("part" not in node for node in data["nodes"].values())
+    old = load_genotype_from_json("examples/example_genotype.json")
+    assert all(node.part == "body" for node in old.nodes.values())
+    assert all(not c.neural_eye_w1 for c in old.connections.values())
+
+
+def test_configure_neural_clears_eye_weights():
+    from evc3d.genotype_io import configure_neural, load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_neural.json")
+    connection = next(iter(genotype.connections.values()))
+    connection.neural_eye_w1 = ((1.0, 1.0, 1.0),) * genotype.neural_hidden_size
+    configured = configure_neural(genotype, ("cos",), 8)
+    assert all(not c.neural_eye_w1 for c in configured.connections.values())

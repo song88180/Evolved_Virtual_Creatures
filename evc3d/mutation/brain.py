@@ -28,7 +28,8 @@ from ..brain_genes import (
     next_neuron_name,
     parse_source,
 )
-from ..genes import NodeGene
+from ..genes import EYE_PART, NodeGene
+from ..light import LIGHT_CHANNELS
 from .settings import MutationSettings
 
 Context = Tuple[str, ...]  # ("global",) or ("node", node_name)
@@ -340,6 +341,14 @@ class BrainMutationMixin(MutationSettings):
         candidates.extend(
             format_source("global", neuron.name) for neuron in self.global_neurons
         )
+        # Every eye is visible to every part, not only to its neighbours, so a
+        # single mutation can connect any motor's neurons to any eye. (Without
+        # eyes nothing is added, so the random choices are unchanged.)
+        for eye_name, eye in self.nodes.items():
+            if eye.part == EYE_PART and eye_name != node_name:
+                candidates.extend(
+                    format_source("node", channel, eye_name) for channel in LIGHT_CHANNELS
+                )
         return candidates
 
     def _part_sources(
@@ -359,6 +368,10 @@ class BrainMutationMixin(MutationSettings):
         sources.extend(
             format_source(scope, f"contact{face}", scope_arg) for face in CONTACT_FACES
         )
+        if node.part == EYE_PART:  # only eyes sense light
+            sources.extend(
+                format_source(scope, channel, scope_arg) for channel in LIGHT_CHANNELS
+            )
         return sources
 
     # ------------------------------------------------------------------

@@ -44,6 +44,7 @@ NEURAL_FIELDS = (
     "neural_w2",
     "neural_b2",
     "neural_output_axes",
+    "neural_eye_w1",
 )
 
 
@@ -238,8 +239,8 @@ def configure_neural(
     """Return a copy of a neural genotype with a new network shape and zero weights.
 
     Every connection (active and archived) gets zero-initialized tensors sized
-    for the new ``features`` and ``hidden_size``, so the creature starts
-    motionless; bodies are unchanged. Raises for a non-neural genotype.
+    for the new ``features`` and ``hidden_size`` (eye weights are cleared), so
+    the creature starts motionless; bodies are unchanged. Raises for a non-neural genotype.
     """
     if genotype.control_mode != "neural":
         raise ValueError("configure_neural needs a genotype in neural control mode")
@@ -260,6 +261,7 @@ def configure_neural(
                 connection.neural_w2,
                 connection.neural_b2,
             ) = zero_neural_parameters(joint_type, spec)
+            connection.neural_eye_w1 = ()
     return configured
 
 

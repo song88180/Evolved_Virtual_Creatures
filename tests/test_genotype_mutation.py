@@ -1,3 +1,4 @@
+import copy
 import random
 
 import pytest
@@ -1310,3 +1311,171 @@ def test_every_mutable_connection_field_has_a_mutation_spec():
     for field_name in genotype.CONNECTION_MUTABLE_FIELDS:
         assert genotype._mutation_spec(field_name) is not None, field_name
     assert genotype.SINE_CONTROL_FIELDS <= set(genotype.CONNECTION_MUTABLE_FIELDS)
+
+
+# --- eyes -------------------------------------------------------------------
+
+
+def _quiet_mutations(genotype, count, seed, **options):
+    import contextlib
+    import io
+
+    rng = random.Random(seed)
+    with contextlib.redirect_stdout(io.StringIO()):
+        for _ in range(count):
+            genotype.mutation(num_mutations=2, rng=rng, **options)
+    return genotype
+
+
+def _reloaded(genotype):
+    """Round-trip through JSON so every gene is validated again."""
+    import json
+    import tempfile
+
+    from evc3d.genotype_io import genotype_to_dict, load_genotype_from_json
+
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as file:
+        json.dump(genotype_to_dict(genotype), file)
+    return load_genotype_from_json(file.name)
+
+
+def test_part_type_mutates_only_when_eye_mutation_is_allowed():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/example_genotype.json")
+    off = genotype._collect_mutable_parameters()
+    on = genotype._collect_mutable_parameters(allow_eye_mutation=True)
+    assert not [path for path in off if path[-1:] == ("part",)]
+    assert [path for path in on if path[-1:] == ("part",)] == [
+        ("node", name, "part") for name in genotype.nodes
+    ]
+
+
+def test_eye_shape_never_mutates_and_its_size_mutates_as_one_radius():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_graph.json")
+    paths = genotype._collect_mutable_parameters()
+    assert ("node", "eye", "shape") not in paths
+    assert [path for path in paths if path[:3] == ("node", "eye", "size")] == [
+        ("node", "eye", "size", 0)
+    ]
+    genotype._mutate_parameter_path(("node", "eye", "size", 0), random.Random(1))
+    radius = genotype.nodes["eye"].size[0]
+    assert genotype.nodes["eye"].size == (radius, radius, radius)
+
+
+def test_part_mutation_turns_a_body_into_a_sphere_eye_and_back():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/example_genotype.json")
+    name = next(name for name in genotype.nodes if name != genotype.root)
+    rng = random.Random(3)
+    genotype._mutate_parameter_path(("node", name, "part"), rng)
+    node = genotype.nodes[name]
+    assert (node.part, node.shape) == ("eye", "sphere")
+    assert node.size[0] == node.size[1] == node.size[2]
+    genotype._mutate_parameter_path(("node", name, "part"), rng)
+    assert node.part == "body" and node.shape in ("box", "ellipsoid", "capsule", "cylinder")
+    _reloaded(genotype)
+
+
+@pytest.mark.parametrize(
+    "path", ("examples/swimmer_eye_graph.json", "examples/swimmer_eye_neural.json")
+)
+def test_existing_eyes_stay_valid_without_eye_mutation(path):
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = _quiet_mutations(load_genotype_from_json(path), 60, seed=5)
+    reloaded = _reloaded(genotype)
+    for node in reloaded.nodes.values():
+        assert (node.part == "eye") == (node.shape == "sphere")
+
+
+@pytest.mark.parametrize("control_mode", ("graph", "neural"))
+def test_eye_mutation_grows_eyes_and_keeps_genotypes_valid(control_mode):
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json(f"examples/example_genotype_{control_mode}.json")
+    eye_counts = []
+    for seed in range(4):
+        mutated = _quiet_mutations(
+            copy.deepcopy(genotype), 40, seed=seed, allow_eye_mutation=True
+        )
+        reloaded = _reloaded(mutated)
+        eye_counts.append(sum(node.part == "eye" for node in reloaded.nodes.values()))
+    assert any(eye_counts)
+
+
+def test_eye_instances_are_counted_through_symmetry_and_recursion():
+    from evc3d.graph_analysis import count_eye_instances
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_graph.json")
+    assert count_eye_instances(genotype) == 1
+    genotype.connections["eye_connection"].symmetry = ("xy", "xz")
+    assert count_eye_instances(genotype) == 4
+    assert count_eye_instances(load_genotype_from_json("examples/example_genotype.json")) == 0
+
+
+def test_neural_eye_weights_grow_from_zero_when_first_mutated():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_neural.json")
+    genotype.connections["eye_connection"].symmetry = ("xz",)  # two eyes
+    hidden = genotype.neural_hidden_size
+    paths = [
+        path for path in genotype._collect_mutable_parameters()
+        if path[0] == "connection_neural" and path[2] == "neural_eye_w1"
+    ]
+    supporting = {path[1].name for path in paths}
+    assert len(paths) == len(supporting) * hidden * 6
+    connection = paths[0][1]
+    assert connection.neural_eye_w1 == ()
+    genotype._mutate_parameter_path(
+        ("connection_neural", connection, "neural_eye_w1", 2, 4), random.Random(0)
+    )
+    weights = connection.neural_eye_w1
+    assert len(weights) == hidden and {len(row) for row in weights} == {5}
+    assert [(r, c) for r, row in enumerate(weights) for c, v in enumerate(row) if v] == [(2, 4)]
+
+
+def test_eyeless_neural_genotypes_get_no_eye_weight_paths():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/example_genotype_neural.json")
+    assert not [
+        path for path in genotype._collect_mutable_parameters()
+        if path[0] == "connection_neural" and path[2] == "neural_eye_w1"
+    ]
+
+
+def test_brain_light_sources_are_offered_only_for_eyes():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_graph.json")
+    candidates = genotype._source_candidates(("global",))
+    assert {"node:eye:light", "node:eye:lightaz", "node:eye:lightel"} <= set(candidates)
+    light_sources = [
+        c for c in candidates if c.endswith(("light", "lightaz", "lightel"))
+    ]
+    assert all(source.startswith("node:eye:") for source in light_sources)
+
+
+def test_every_part_can_read_every_eye():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_graph.json")
+    # The leg is the eye's sibling, so no neighbour scope reaches the eye.
+    leg_sources = genotype._source_candidates(("node", "leg"))
+    assert {"node:eye:light", "node:eye:lightaz", "node:eye:lightel"} <= set(leg_sources)
+    # The eye reads itself through self:, not through node:.
+    eye_sources = genotype._source_candidates(("node", "eye"))
+    assert "self:lightaz" in eye_sources
+    assert not [source for source in eye_sources if source.startswith("node:eye:")]
+    # Without eyes, the candidates are unchanged.
+    plain = load_genotype_from_json("examples/example_genotype_graph.json")
+    assert not [
+        source for source in plain._source_candidates(("node", "leg"))
+        if "light" in source
+    ]

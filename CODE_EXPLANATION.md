@@ -27,10 +27,11 @@ The code is split by responsibility:
 - `evc3d/mutation/`: in-place mutation operators, split by subsystem (choosing targets, field values, neural weights, graph brain, topology, gene bookkeeping) and combined into the `GenotypeMutationMixin` that `Genotype` inherits.
 - `evc3d/controller_spec.py`: controller sizes, the `ActuatorController` record, neural-weight helpers, and the compiled `BrainSpec`, with no MuJoCo dependency, so genotype code can run without the simulator.
 - `evc3d/brain_functions.py`, `evc3d/brain_genes.py`, `evc3d/brain_compile.py`: the graph brain's 23 neuron functions, its genes (neurons, effectors, source strings), and the compiler that flattens a genotype's nested brain into a `BrainSpec`.
-- `evc3d/control.py`: applies sine, neural, or graph controllers to a running MuJoCo simulation each step (`BrainRuntime` runs the graph brain).
+- `evc3d/light.py`: light sensing math, with no MuJoCo dependency: the three signals an eye part reads from the task's light source.
+- `evc3d/control.py`: applies sine, neural, or graph controllers to a running MuJoCo simulation each step (`BrainRuntime` runs the graph brain; `EyeReader` feeds eyes to neural networks).
 - `evc3d/evolution.py`: population helpers for evolution: evaluate a population, select elites and tournament winners, mutate children, and summarize generations.
 - `evc3d/run_artifacts.py`: the files `evc3d evolve` writes into a run directory (including `run_info.txt`, the settings summary built by `evc3d/cli/run_header.py`).
-- `evc3d/graph_analysis.py`: graph validation and node-count checks.
+- `evc3d/graph_analysis.py`: graph validation and node-count checks, plus `count_eye_instances` (how many eyes the phenotype will have).
 - `evc3d/phenotype.py`: MJCF phenotype generation, including body quaternions and rotated attachment placement.
 - `evc3d/evaluation.py`: scoring: `evaluate_task`, the scoring rules (volume limits, start rules, collision disqualification), and the metric rollout.
 - `evc3d/simulation.py`: mechanics shared by scoring and viewing: episode start (placement, settling), state copy, floor and height geometry, and the instability and self-collision checks.
@@ -61,6 +62,7 @@ A `ConnectionGene` describes how one body-part node connects to another. Its imp
 - `control_amp`, `control_freq`, `control_phase`, `control_phase_depth_scale`, and `control_phase_order_scale`: open-loop sine controller parameters. `control_freq` is a dimensionless multiplier (mutation snaps it to the harmonics 0.5, 1, 2, 3, 4) applied to the genotype's `global_control_freq`, a base angular frequency in rad/s. The joint's sine angular frequency is their product in rad/s; divide by 2π for cycles per second.
 - `neural_w1`, `neural_b1`, `neural_w2`, and `neural_b2`: the two-layer neural controller tensors for this connection.
 - `neural_output_axes`: signed physical axes associated with the neural output rows, allowing joint-type mutations to preserve an output's direction.
+- `neural_eye_w1`: first-layer weights for the creature's eyes (3 columns per eye, in build order). They start empty, so a network ignores eyes until mutation grows weights for them; see [Eyes and Light](#eyes-and-light).
 
 New neural connections receive Gaussian-random tensors. Joint-type mutation preserves compatible tensors, expands one-output hinge/slide networks when they become three-output ball networks, and keeps one randomly selected directional output when a ball network becomes hinge or slide. Fixed joints retain their tensors unchanged but exclude them from mutation until they become articulated again.
 
@@ -79,6 +81,7 @@ A `NodeGene` describes one reusable body-part type. It includes:
 - `recursive_limit`: how many times this node type can appear along one recursive path.
 - `child_connections`: ordered names resolved through `Genotype.connections`.
 - `orientation`: Euler orientation in degrees. Only the root node's orientation is used as the generated root body's world-relative initial orientation.
+- `part`: `"body"` (default) or `"eye"`. Eyes sense light. For now an eye must have shape `"sphere"` (a shape only eyes may use), and its one size, the radius, is `size[0]`.
 
 Different nodes may reference the same connection name, intentionally sharing one mutable connection gene. A node may not repeat a name in its own list.
 
@@ -93,7 +96,7 @@ Different nodes may reference the same connection name, intentionally sharing on
 - `num_mutations`: choose a fixed number of distinct mutable parameters uniformly at random.
 - `mutation_rate`: independently mutate each mutable parameter with the given probability.
 
-Mutable parameters include node fields such as `size`, `shape`, `joint_type`, `recursive_limit`, and `orientation`, plus connection fields such as `parent_face`, `surface_uv`, `orientation`, `symmetry`, `axis`, `motor_enabled`, `motor_gear`, `ctrlrange`, and the controller values. The genotype-level `control_mode` is not mutable during evolution. Orientation components mutate with normal angular noise and are wrapped into `[-180, 180]` degrees. If a connection `parent_face` or `orientation` mutation violates the child-normal constraint, the connection is repaired to a face-aligned orientation. Slide joints are disabled for random mutation by default; use `--allow-slide-joint` on mutation entrypoints to let mutations create them.
+Mutable parameters include node fields such as `size`, `shape`, `joint_type`, `recursive_limit`, and `orientation`, plus connection fields such as `parent_face`, `surface_uv`, `orientation`, `symmetry`, `axis`, `motor_enabled`, `motor_gear`, `ctrlrange`, and the controller values. The genotype-level `control_mode` is not mutable during evolution. Orientation components mutate with normal angular noise and are wrapped into `[-180, 180]` degrees. If a connection `parent_face` or `orientation` mutation violates the child-normal constraint, the connection is repaired to a face-aligned orientation. Slide joints are disabled for random mutation by default; use `--allow-slide-joint` on mutation entrypoints to let mutations create them. Eye evolution (turning parts into eyes and back, and fresh eyes) is gated by `allow_eye_mutation`: each task sets the default (`TaskDefinition.allow_eye_evolution`, on only for `swimming_target`) and `--eye-evolution`/`--no-eye-evolution` override it. When it is off, mutation makes no extra random draws, so existing seeded runs reproduce exactly; eyes already in a genotype stay (their shape never mutates, and their size mutates as one radius).
 
 The method prints the mutation details as it applies them:
 
@@ -373,6 +376,27 @@ During simulation, `control.apply_controller()` is the single entry point that w
 
 Evaluation (`evaluation.evaluate_task`) and viewing (`evc3d view`, via `scene.py`) build, place, and settle the creature the same way, so what you watch starts exactly like what was scored.
 
+## Eyes and Light
+
+A task whose environment sets `light_source=True` gets a `light_source` site in the world (a site, not a body, because bodies `1..n` must all be the creature). Every eye part senses it with three signals, computed by `light.eye_reading` in the eye's own frame:
+
+- `light`: intensity `1 / (1 + (d / 1 m)^2)`, so 1 at the light and 0.5 one meter away.
+- `lightaz`: azimuth of the light around the eye's `+X` axis, `atan2(u_y, u_x) / pi`, in `[-1, 1]` (it jumps from +1 to -1 directly behind the eye).
+- `lightel`: elevation, `asin(u_z) / (pi / 2)`, in `[-1, 1]`.
+
+The eye is a ball, so it senses in every direction, and nothing blocks the light. Mirrored parts stay proper rotations by flipping their local Z axis, so a mirrored eye multiplies its elevation by its reflection determinant (`EyeSpec.reflection_determinant`); a mirrored eye then reports the mirror image of what the original reports.
+
+Both controller families can use eyes, with no genotype flag to switch on:
+
+- **Graph brains** read the source items `light`, `lightaz` and `lightel`. They resolve only on eye parts (elsewhere they read 0), and any part can read an eye through the `child:` and `node:` scopes. Mutation offers them only where the scope reaches an eye.
+- **Neural networks** add `neural_eye_w1 @ eye_signals` to every joint network's hidden layer, with the eyes in build order. Missing columns read as zero and extra ones are ignored, so a new eye changes nothing until mutation grows weights for it; mutation covers up to `MAX_NEURAL_EYES` (8) eyes.
+
+## The Light-Seeking Task
+
+`swimming_target` uses the swimming physics plus a light source. Each genotype is scored on `target_episodes` (default 6) episodes, one per target, and the results are averaged (`RolloutPolicy.track_target`). Targets come in opposite pairs `+r*v` and `-r*v` around the starting center of mass, with a random 3D direction `v` and a distance `r` from `target_distance_range` per pair, all drawn from `target_seed`; the environment's initialization callback places the light for each episode.
+
+Per step the creature has closed `d0 - max(d(t), reach_radius)` meters. Fitness is the time average of that, divided by the largest target distance, minus penalties for control energy, angular speed and volume, so arriving early and staying at the target score best; episodes never end early. The penalties are lighter than in other swimming tasks (no per-body penalty, energy weight 1e-7): with the usual ones, a single motionless body beats every creature that keeps the parts and movement sensing needs, and evolution never leaves it. For the same reason graph mutation offers every eye's light sources (`node:<eye>:light...`) to every part's brain, so one mutation can connect any motor to any eye. Because `|p - r*v| + |p + r*v| >= 2r` for any position `p`, a creature that ignores its eyes closes at most 0 on each pair at every step, so only sensing scores well. `evc3d evolve` draws new targets every generation (`--target-resample fixed` keeps them), and `evc3d view --target-index K` shows one target.
+
 ## Generated Output
 
 `evc3d build` writes `generated_creature.xml` by default. For the example genotype it contains:
@@ -391,7 +415,7 @@ Natural places to grow:
 
 - Add crossover operations to combine two genotypes.
 - Record mutation history across multiple mutation steps if longer evolutionary traces are needed.
-- Add or tune fitness functions in the task-specific modules under `evolution_tasks/`. Current CLI tasks are `swimming_x`, `walking_x`, `flying_x`, `swimming_away`, `walking_away`, and `flying_away`; the `_x` variants reward positive X-axis progress and the `_away` variants reward average speed away from the starting point. Flying tasks start above the floor, use horizontal speed, penalize center-of-mass height loss and earlier ground contact, and add a bonus when no ground contact occurs. A new task is a single module whose filename is its task name and which contains its config and result dataclasses, fitness callback, rollout policy, and `TASK_DEFINITION` (failed evaluations get a generic result from `failed_result`); lazy loading then supplies CLI discovery, shared evaluation dispatch, environment selection, and result presentation metadata without registration side effects.
+- Add or tune fitness functions in the task-specific modules under `evolution_tasks/`. Current CLI tasks are `swimming_x`, `walking_x`, `flying_x`, `swimming_away`, `walking_away`, `flying_away`, and `swimming_target`; the `_x` variants reward positive X-axis progress, the `_away` variants reward average speed away from the starting point, and `swimming_target` rewards reaching and staying at a light source. Flying tasks start above the floor, use horizontal speed, penalize center-of-mass height loss and earlier ground contact, and add a bonus when no ground contact occurs. A new task is a single module whose filename is its task name and which contains its config and result dataclasses, fitness callback, rollout policy, and `TASK_DEFINITION` (failed evaluations get a generic result from `failed_result`); lazy loading then supplies CLI discovery, shared evaluation dispatch, environment selection, and result presentation metadata without registration side effects.
 
 ## Summary
 

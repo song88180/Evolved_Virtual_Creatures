@@ -187,6 +187,7 @@ def initial_population(
     allow_topology_mutations: bool = True,
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
+    allow_eye_mutation: bool = False,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> list[Genotype]:
     """Build the starting population from the seed genotype and random mutations."""
@@ -200,6 +201,7 @@ def initial_population(
             allow_topology_mutations=allow_topology_mutations,
             allow_slide_joint=allow_slide_joint,
             allow_root_mutation=allow_root_mutation,
+            allow_eye_mutation=allow_eye_mutation,
             topology_mutation_rate_min=topology_mutation_rate_min,
         )
         population.append(genotype)
@@ -217,6 +219,7 @@ def next_population(
     allow_topology_mutations: bool = True,
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
+    allow_eye_mutation: bool = False,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> list[Genotype]:
     """Select elites and tournament winners, then mutate them into the next generation."""
@@ -231,6 +234,7 @@ def next_population(
         allow_topology_mutations=allow_topology_mutations,
         allow_slide_joint=allow_slide_joint,
         allow_root_mutation=allow_root_mutation,
+        allow_eye_mutation=allow_eye_mutation,
         topology_mutation_rate_min=topology_mutation_rate_min,
     )
     return population
@@ -247,6 +251,7 @@ def next_population_with_mutation_flags(
     allow_topology_mutations: bool = True,
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
+    allow_eye_mutation: bool = False,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> tuple[list[Genotype], list[bool]]:
     """Select the next generation and flag children that changed by mutation.
@@ -273,6 +278,7 @@ def next_population_with_mutation_flags(
             allow_topology_mutations=allow_topology_mutations,
             allow_slide_joint=allow_slide_joint,
             allow_root_mutation=allow_root_mutation,
+            allow_eye_mutation=allow_eye_mutation,
             topology_mutation_rate_min=topology_mutation_rate_min,
         )
         next_generation.append(child)
@@ -299,6 +305,7 @@ def mutate_quietly(
     allow_topology_mutations: bool = True,
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
+    allow_eye_mutation: bool = False,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> None:
     """Apply genotype mutations while suppressing mutation log output."""
@@ -311,6 +318,7 @@ def mutate_quietly(
             allow_topology_mutations=allow_topology_mutations,
             allow_slide_joint=allow_slide_joint,
             allow_root_mutation=allow_root_mutation,
+            allow_eye_mutation=allow_eye_mutation,
             topology_mutation_rate_min=topology_mutation_rate_min,
         )
 

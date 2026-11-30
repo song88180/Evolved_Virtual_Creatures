@@ -172,6 +172,7 @@ def test_next_population_with_mutation_flags_marks_only_changed_children(monkeyp
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         nonlocal calls
@@ -207,6 +208,7 @@ def test_initial_population_forwards_topology_mutation_setting(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(
@@ -240,6 +242,7 @@ def test_next_population_forwards_topology_mutation_setting(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(
@@ -276,6 +279,7 @@ def test_population_helpers_forward_allow_slide_joint(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(allow_slide_joint)
@@ -316,6 +320,7 @@ def test_population_helpers_forward_root_mutation_setting(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(allow_root_mutation)

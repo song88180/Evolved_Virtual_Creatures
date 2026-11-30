@@ -9,6 +9,8 @@ import random
 from ..controller_spec import NEURAL_INPUT_DIMS
 from ..genes import (
     BODY_SHAPES,
+    EYE_PART,
+    EYE_SHAPE,
     MAX_BODY_SIZE,
     MIN_BODY_SIZE,
     ROUND_BODY_SHAPES,
@@ -254,6 +256,21 @@ class TopologyMutationMixin(MutationSettings):
         parent_node: NodeGene,
         random_source: random.Random,
     ) -> NodeGene:
+        node = self._random_fresh_body_node(parent_node, random_source)
+        if (
+            getattr(self, "_allow_eye_for_mutation", False)
+            and random_source.random() < self.EYE_FRESH_NODE_PROBABILITY
+        ):
+            node.part = EYE_PART
+            node.shape = EYE_SHAPE
+            node.size = self._eye_size(node.size)
+        return node
+
+    def _random_fresh_body_node(
+        self,
+        parent_node: NodeGene,
+        random_source: random.Random,
+    ) -> NodeGene:
         return NodeGene(
             name=self._new_node_name("node"),
             size=self._random_child_size_from_parent(parent_node, random_source),
@@ -339,6 +356,12 @@ class TopologyMutationMixin(MutationSettings):
         child_node: NodeGene,
         parent_node: NodeGene,
     ) -> None:
+        if child_node.shape == EYE_SHAPE:
+            radius = self._clamp_child_dimension(
+                child_node.size[0], min(parent_node.size)
+            )
+            child_node.size = (radius, radius, radius)
+            return
         if child_node.shape in ROUND_BODY_SHAPES:
             parent_radius_extent = min(parent_node.size[1], parent_node.size[2])
             radius = min(child_node.size[1], child_node.size[2])
@@ -532,11 +555,15 @@ class TopologyMutationMixin(MutationSettings):
             "orientation",
         )
         field_name = random_source.choice(mutable_fields)
+        if node.part == EYE_PART and field_name == "shape":
+            field_name = "size"  # an eye is always a sphere
         base_path = ("new_node", node, field_name)
         value = getattr(node, field_name)
 
         if isinstance(value, (list, tuple)):
-            base_path = (*base_path, random_source.randrange(len(value)))
+            index = random_source.randrange(len(value))
+            # A sphere's one size (its radius) is size[0].
+            base_path = (*base_path, 0 if node.part == EYE_PART else index)
 
         owner, field_name, index = self._resolve_new_node_path(base_path)
         mutation_kind, min_mutation_std, keep_ordered_pair = self._mutation_spec(

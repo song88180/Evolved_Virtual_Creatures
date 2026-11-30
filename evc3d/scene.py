@@ -106,6 +106,7 @@ def prepare_scene(
         builder.brain_spec,
         environment.physics_substeps,
         builder.actuator_controllers,
+        builder.eyes,
     )
     return Scene(
         model,

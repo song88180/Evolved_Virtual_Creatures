@@ -14,7 +14,7 @@
       "ConnectionGene": {
         "Purpose": "Describes how a parent genotype node attaches and orients a child node plus the generated actuator parameters.",
         "Constructor": {
-          "Signature": "ConnectionGene(child: str, axis: Tuple[float, float, float], name: str = , parent_face: str = +x, surface_uv: Tuple[float, float] = (0.0, 0.0), child_surface_uv: Tuple[float, float] = (0.0, 0.0), symmetry: Tuple[str, ...] = (), scale: float = 1.0, terminal_only: bool = False, motor_enabled: bool = True, motor_gear: float = 100.0, ctrlrange: Tuple[float, float] = (-1.0, 1.0), control_amp: float = 0.1, control_freq: float = 10, control_phase: float = 0.0, control_phase_depth_scale: float = 0.0, control_phase_order_scale: float = 0.0, neural_w1: Tuple[Tuple[float, ...], ...] = (), neural_b1: Tuple[float, ...] = (), neural_w2: Tuple[Tuple[float, ...], ...] = (), neural_b2: Tuple[float, ...] = (), neural_output_axes: Tuple[Tuple[float, float, float], ...] = (), orientation: Tuple[float, float, float] = (0.0, 0.0, 0.0)) -> None",
+          "Signature": "ConnectionGene(child: str, axis: Tuple[float, float, float], name: str = '', parent_face: str = '+x', surface_uv: Tuple[float, float] = (0.0, 0.0), child_surface_uv: Tuple[float, float] = (0.0, 0.0), symmetry: Tuple[str, ...] = (), scale: float = 1.0, terminal_only: bool = False, motor_enabled: bool = True, motor_gear: float = 100.0, ctrlrange: Tuple[float, float] = (-1.0, 1.0), control_amp: float = 0.1, control_freq: float = 10, control_phase: float = 0.0, control_phase_depth_scale: float = 0.0, control_phase_order_scale: float = 0.0, neural_w1: Tuple[Tuple[float, ...], ...] = (), neural_b1: Tuple[float, ...] = (), neural_w2: Tuple[Tuple[float, ...], ...] = (), neural_b2: Tuple[float, ...] = (), neural_output_axes: Tuple[Tuple[float, float, float], ...] = (), orientation: Tuple[float, float, float] = (0.0, 0.0, 0.0), neural_eye_w1: Tuple[Tuple[float, ...], ...] = ()) -> None",
           "Parameters": {
             "child": {"Type": "str", "Default": "required", "Description": "Name of the child node in Genotype.nodes."},
             "axis": {"Type": "Tuple[float, float, float]", "Default": "required", "Description": "Joint or actuator axis; translation for slide and rotation/torque for hinge or ball."},
@@ -38,7 +38,8 @@
             "neural_w2": {"Type": "Tuple[Tuple[float, ...], ...]", "Default": "()", "Description": "Neural output-layer weight matrix."},
             "neural_b2": {"Type": "Tuple[float, ...]", "Default": "()", "Description": "Neural output-layer biases."},
             "neural_output_axes": {"Type": "Tuple[Tuple[float, float, float], ...]", "Default": "()", "Description": "Signed physical axis associated with each neural output row."},
-            "orientation": {"Type": "Tuple[float, float, float]", "Default": "(0.0, 0.0, 0.0)", "Description": "Child body Euler orientation in degrees relative to the parent body. The rotated child local +X axis must point within 90 degrees of the selected parent face normal."}
+            "orientation": {"Type": "Tuple[float, float, float]", "Default": "(0.0, 0.0, 0.0)", "Description": "Child body Euler orientation in degrees relative to the parent body. The rotated child local +X axis must point within 90 degrees of the selected parent face normal."},
+            "neural_eye_w1": {"Type": "Tuple[Tuple[float, ...], ...]", "Default": "()", "Description": "Neural mode: first-layer weights for the eyes' light signals, hidden_size rows of 3 columns per eye in build order. Missing columns read as zero, so an uncovered eye is ignored until mutation grows the weights."}
           },
           "Raises": ["ValueError"]
         },
@@ -47,6 +48,7 @@
           "parent_face": {"Type": "str", "Description": "Selected parent attachment face."},
           "surface_uv": {"Type": "Tuple[float, float]", "Description": "Normalized coordinates on the selected face."},
           "orientation": {"Type": "Tuple[float, float, float]", "Description": "Relative child body Euler orientation in degrees, validated against the parent attachment normal."},
+          "neural_eye_w1": {"Type": "Tuple[Tuple[float, ...], ...]", "Description": "Neural mode: first-layer weights for the eyes' light signals, hidden_size rows of 3 columns per eye in build order. Missing columns read as zero, so an uncovered eye is ignored until mutation grows the weights."},
           "symmetry": {"Type": "Tuple[str, ...]", "Description": "Selected parent-local mirror planes."},
           "axis": {"Type": "Tuple[float, float, float]", "Description": "Joint or actuator axis for the connection."},
           "scale": {"Type": "float", "Description": "Hierarchy scaling factor applied as scale ** (order - 1)."},
@@ -79,7 +81,7 @@
       "NodeGene": {
         "Purpose": "Describes one reusable body-part type in the genotype graph, including the optional root-body orientation.",
         "Constructor": {
-          "Signature": "NodeGene(name: str, size: Tuple[float, float, float], joint_type: str = hinge, recursive_limit: int = 1, child_connections: List[str] = <factory>, orientation: Tuple[float, float, float] = (0.0, 0.0, 0.0), shape: str = box, brain: BrainGene = <factory>) -> None",
+          "Signature": "NodeGene(name: str, size: Tuple[float, float, float], joint_type: str = 'hinge', recursive_limit: int = 1, child_connections: List[str] = <factory>, orientation: Tuple[float, float, float] = (0.0, 0.0, 0.0), shape: str = 'box', brain: BrainGene = <factory>, part: str = 'body') -> None",
           "Parameters": {
             "name": {"Type": "str", "Default": "required", "Description": "Symbolic node name."},
             "size": {"Type": "Tuple[float, float, float]", "Default": "required", "Description": "Local bounding half extents for generated geometry. Capsules and cylinders use local X as the main axis and normalize Y/Z to the same circular radius."},
@@ -88,7 +90,8 @@
             "child_connections": {"Type": "List[str]", "Default": "field(default_factory=...)", "Description": "Ordered connection-gene names expanded beneath generated bodies of this type."},
             "orientation": {"Type": "Tuple[float, float, float]", "Default": "(0.0, 0.0, 0.0)", "Description": "Euler orientation in degrees. Only the root node orientation is used as the root body world-relative orientation."},
             "shape": {"Type": "str", "Default": "\"box\"", "Description": "Body geometry shape: \"box\", \"ellipsoid\", \"capsule\", or \"cylinder\"."},
-            "brain": {"Type": "BrainGene", "Default": "field(default_factory=...)", "Description": "Graph control mode only: this part's local neurons and joint effectors (a dict is accepted and converted)."}
+            "brain": {"Type": "BrainGene", "Default": "field(default_factory=...)", "Description": "Graph control mode only: this part's local neurons and joint effectors (a dict is accepted and converted)."},
+            "part": {"Type": "str", "Default": "'body'", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may."}
           },
           "Raises": []
         },
@@ -100,7 +103,8 @@
           "recursive_limit": {"Type": "int", "Description": "Expansion limit for recursive graphs."},
           "child_connections": {"Type": "List[str]", "Description": "Outgoing connection-gene names."},
           "orientation": {"Type": "Tuple[float, float, float]", "Description": "Euler orientation in degrees; used for the generated root body when this node is the genotype root."},
-          "brain": {"Type": "BrainGene", "Description": "Graph-mode neurons and effectors of this part."}
+          "brain": {"Type": "BrainGene", "Description": "Graph-mode neurons and effectors of this part."},
+          "part": {"Type": "str", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may."}
         },
         "Methods": {},
         "Example": "node = NodeGene(name=\"body\", size=(0.15, 0.08, 0.06), joint_type=\"free\", orientation=(0.0, 0.0, 15.0), shape=\"ellipsoid\")"
@@ -250,7 +254,7 @@
         },
         "Methods": {
           "mutation": {
-            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05) -> \"Genotype\"",
+            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False) -> Genotype",
             "Purpose": "Inherited from GenotypeMutationMixin; mutates genotype parameters in place and returns the same object.",
             "Parameters": {
               "num_mutations": {"Type": "int", "Default": "1", "Description": "Number of distinct mutable parameters to sample when mutation_rate is not provided."},
@@ -259,7 +263,8 @@
               "allow_topology_mutations": {"Type": "bool", "Default": "True", "Description": "Whether to allow connection and node topology changes."},
               "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
               "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
-              "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
+              "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."},
+              "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."}
             },
             "Returns": {"Type": "Genotype", "Description": "The same genotype object after in-place mutation."},
             "Raises": ["ValueError"],
@@ -303,7 +308,7 @@
         },
         "Methods": {
           "mutation": {
-            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05) -> \"Genotype\"",
+            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False) -> Genotype",
             "Purpose": "Randomly mutate mutable genotype parameters in place.",
             "Parameters": {
               "num_mutations": {"Type": "int", "Default": "1", "Description": "Number of distinct mutable parameters sampled when mutation_rate is None."},
@@ -312,7 +317,8 @@
               "allow_topology_mutations": {"Type": "bool", "Default": "True", "Description": "Whether topology-changing mutation paths are included."},
               "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
               "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
-              "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
+              "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."},
+              "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."}
             },
             "Returns": {"Type": "Genotype", "Description": "The mutated object itself."},
             "Raises": ["ValueError"],
@@ -578,7 +584,29 @@
         "Example": "GenotypeGraphAnalyzer(genotype, max_body_count=500).validate()"
       }
     },
-    "Functions": {},
+    "Functions": {
+      "count_eye_instances": {
+        "Signature": "count_eye_instances(genotype: Genotype, max_body_count: int = 500) -> int",
+        "Purpose": "Number of eye parts the phenotype would generate, counted through recursion and symmetry without building it (0 if it cannot be built).",
+        "Parameters": {
+          "genotype": {
+            "Type": "Genotype",
+            "Default": "required",
+            "Description": "Genotype to analyze."
+          },
+          "max_body_count": {
+            "Type": "int",
+            "Default": "500",
+            "Description": "Body limit used to check the genotype can be built."
+          }
+        },
+        "Returns": {
+          "Type": "int",
+          "Description": "Generated eye count."
+        },
+        "Raises": []
+      }
+    },
     "Exceptions": {
       "PhenotypeBuildAbort": {"Description": "Base class for phenotype build aborts."},
       "PhenotypeBodyLimitExceeded": {"Description": "Raised when graph analysis or XML creation exceeds max_body_count."},
@@ -607,7 +635,7 @@
       "ActuatorController": {
         "Purpose": "Per-joint controller record created by PhenotypeBuilder and applied each step by control.apply_controller. Defined in evc3d.control. One controller drives every motor of its joint: one for hinge or slide joints, three for ball joints.",
         "Constructor": {
-          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0, neural_spec: NeuralSpec | None = None) -> None",
+          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0, neural_spec: NeuralSpec | None = None, neural_eye_w1: tuple[tuple[float, ...], ...] = ()) -> None",
           "Parameters": {
             "motor_names": {"Type": "tuple[str, ...]", "Default": "required", "Description": "Generated MuJoCo motor names for this joint, one per actuated axis."},
             "joint_name": {"Type": "str", "Default": "required", "Description": "Generated MuJoCo joint name the motors act on."},
@@ -622,7 +650,8 @@
             "freq": {"Type": "float", "Default": "0.0", "Description": "Effective sine angular frequency in rad/s: Genotype.global_control_freq × the connection's control_freq (divide by 2π for Hz). Used only in sine mode."},
             "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset. Used only in sine mode."},
             "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."},
-            "neural_spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape (extra input features and hidden size) of the neural controller; None means the original layout."}
+            "neural_spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape (extra input features and hidden size) of the neural controller; None means the original layout."},
+            "neural_eye_w1": {"Type": "tuple[tuple[float, ...], ...]", "Default": "()", "Description": "Neural mode: the connection's eye weights (ConnectionGene.neural_eye_w1); empty when the joint ignores the eyes."}
           },
           "Raises": []
         },
@@ -631,7 +660,8 @@
           "joint_name": {"Type": "str", "Description": "Controlled joint name."},
           "joint_type": {"Type": "str", "Description": "hinge, slide, or ball."},
           "control_mode": {"Type": "str", "Description": "neural, sine or graph."},
-          "ctrlranges": {"Type": "tuple[tuple[float, float], ...]", "Description": "Per-motor control ranges."}
+          "ctrlranges": {"Type": "tuple[tuple[float, float], ...]", "Description": "Per-motor control ranges."},
+          "neural_eye_w1": {"Type": "tuple[tuple[float, ...], ...]", "Description": "Neural mode: the connection's eye weights (ConnectionGene.neural_eye_w1); empty when the joint ignores the eyes."}
         },
         "Methods": {},
         "Example": "controller = ActuatorController(motor_names=(\"tail_joint_motor_1\",), joint_name=\"tail_joint_1\", joint_type=\"hinge\", control_mode=\"sine\", ctrlranges=((-1.0, 1.0),), amp=0.1, freq=10.0, phase=0.0)"
@@ -892,7 +922,7 @@
   },
   "evc3d.evolution_tasks": {
     "Overview": {
-      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks.",
+      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks. `swimming_target` is a standalone light-seeking task: it sets RolloutPolicy.track_target and allow_eye_evolution, and its environment has a light source that its initialization callback places at each episode's target.",
       "Main_Use_Cases": [
         "Add a new locomotion task as a single module",
         "Look up a task's config defaults and result metrics in its module entry"
@@ -900,6 +930,7 @@
       "Related_Modules": [
         "evc3d.evolution_tasks.swimming_x",
         "evc3d.evolution_tasks.swimming_away",
+        "evc3d.evolution_tasks.swimming_target",
         "evc3d.evolution_tasks.walking_x",
         "evc3d.evolution_tasks.walking_away",
         "evc3d.evolution_tasks.flying_x",
@@ -1109,13 +1140,50 @@
         "Returns": {"Type": "None", "Description": "Nothing; adds the 'scoring' group."},
         "Raises": []
       },
+      "add_target_arguments": {
+        "Signature": "add_target_arguments(parser: argparse.ArgumentParser, *, include_index: bool = False) -> None",
+        "Purpose": "Add the target-task option group: --target-episodes, --target-distance-range, --target-seed, --reach-radius, and with include_index --target-index (the one target view shows). Other tasks ignore them.",
+        "Parameters": {
+          "parser": {
+            "Type": "argparse.ArgumentParser",
+            "Default": "required",
+            "Description": "Subcommand parser."
+          },
+          "include_index": {
+            "Type": "bool",
+            "Default": "False",
+            "Description": "Also add --target-index."
+          }
+        },
+        "Returns": {
+          "Type": "None",
+          "Description": "Adds arguments in place."
+        },
+        "Raises": []
+      },
       "mutation_options": {
         "Signature": "mutation_options(args: argparse.Namespace) -> dict",
-        "Purpose": "Keyword arguments for `Genotype.mutation` from the mutation group.",
+        "Purpose": "Keyword arguments for `Genotype.mutation` from the mutation group, with allow_eye_mutation resolved by resolve_eye_evolution.",
         "Parameters": {
           "args": {"Type": "argparse.Namespace", "Default": "required", "Description": "Parsed command-line arguments."}
         },
         "Returns": {"Type": "dict", "Description": "Keyword arguments for Genotype.mutation()."},
+        "Raises": []
+      },
+      "resolve_eye_evolution": {
+        "Signature": "resolve_eye_evolution(args: argparse.Namespace) -> bool",
+        "Purpose": "Return --eye-evolution, or the task's allow_eye_evolution default when it was not given; subcommands without --task (mutate) default to off.",
+        "Parameters": {
+          "args": {
+            "Type": "argparse.Namespace",
+            "Default": "required",
+            "Description": "Parsed command-line arguments."
+          }
+        },
+        "Returns": {
+          "Type": "bool",
+          "Description": "Whether mutation may evolve eyes."
+        },
         "Raises": []
       },
       "resolve_task_definition": {
@@ -1177,12 +1245,56 @@
       "Related_Modules": ["evc3d.controller_spec", "evc3d.phenotype", "evc3d.scene", "evc3d.evaluation"]
     },
     "Classes": {
-      "NeuralRuntime": {
-        "Purpose": "Per-episode memory for neural controllers whose network uses prev_output, recurrent or smooth: each such joint's previous outputs and hidden activations. Create a new one for every episode (create_brain_runtime does).",
+      "EyeReader": {
+        "Purpose": "Reads every eye's light signals (intensity, azimuth, elevation; evc3d.light) from a running model, in build order. All zeros without a light_source site.",
         "Constructor": {
-          "Signature": "NeuralRuntime(controllers: 'list[ActuatorController]')",
+          "Signature": "EyeReader(model: mujoco.MjModel, eyes: list[EyeSpec])",
           "Parameters": {
-            "controllers": {"Type": "list[ActuatorController]", "Default": "required", "Description": "PhenotypeBuilder.actuator_controllers; only stateful neural controllers get memory."}
+            "model": {
+              "Type": "mujoco.MjModel",
+              "Default": "required",
+              "Description": "Compiled MuJoCo model."
+            },
+            "eyes": {
+              "Type": "list[EyeSpec]",
+              "Default": "required",
+              "Description": "PhenotypeBuilder.eyes."
+            }
+          },
+          "Raises": [
+            "ValueError: an eye body is not in the model."
+          ]
+        },
+        "Methods": {
+          "read": {
+            "Signature": "read(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray",
+            "Purpose": "Return the 3 * len(eyes) light signals for the current state.",
+            "Parameters": {
+              "model": {
+                "Type": "mujoco.MjModel",
+                "Default": "required",
+                "Description": "Compiled MuJoCo model."
+              },
+              "data": {
+                "Type": "mujoco.MjData",
+                "Default": "required",
+                "Description": "Current simulation state."
+              }
+            },
+            "Returns": {
+              "Type": "np.ndarray",
+              "Description": "Each eye's light, lightaz and lightel."
+            }
+          }
+        }
+      },
+      "NeuralRuntime": {
+        "Purpose": "Per-episode memory for neural controllers whose network uses prev_output, recurrent or smooth: each such joint's previous outputs and hidden activations. Create a new one for every episode (create_brain_runtime does); also holds the eye reader when the networks read eyes.",
+        "Constructor": {
+          "Signature": "NeuralRuntime(controllers: list[ActuatorController], eyes: \"'EyeReader | None'\" = None)",
+          "Parameters": {
+            "controllers": {"Type": "list[ActuatorController]", "Default": "required", "Description": "PhenotypeBuilder.actuator_controllers; only stateful neural controllers get memory."},
+            "eyes": {"Type": "EyeReader | None", "Default": "None", "Description": "Eye reader when the networks read eyes, else None."}
           },
           "Raises": []
         },
@@ -1242,8 +1354,8 @@
     },
     "Functions": {
       "create_brain_runtime": {
-        "Signature": "create_brain_runtime(model: 'mujoco.MjModel', spec: 'BrainSpec | None', physics_substeps: 'int' = 1, controllers: 'list[ActuatorController] | None' = None) -> \"'BrainRuntime | NeuralRuntime | None'\"",
-        "Purpose": "Return fresh per-episode controller memory: a BrainRuntime for a graph brain (it updates once per control step of physics_substeps MuJoCo steps), a NeuralRuntime when the neural controllers use memory features, otherwise None.",
+        "Signature": "create_brain_runtime(model: mujoco.MjModel, spec: BrainSpec | None, physics_substeps: int = 1, controllers: list[ActuatorController] | None = None, eyes: list[EyeSpec] | None = None) -> BrainRuntime | NeuralRuntime | None",
+        "Purpose": "Return fresh per-episode controller memory: a BrainRuntime for a graph brain (it updates once per control step of physics_substeps MuJoCo steps), a NeuralRuntime when the neural controllers use memory features or read eyes, otherwise None.",
         "Parameters": {
           "model": {
             "Type": "mujoco.MjModel",
@@ -1264,6 +1376,11 @@
             "Type": "list[ActuatorController] | None",
             "Default": "None",
             "Description": "PhenotypeBuilder.actuator_controllers; used to decide whether neural controllers need memory."
+          },
+          "eyes": {
+            "Type": "list[EyeSpec] | None",
+            "Default": "None",
+            "Description": "PhenotypeBuilder.eyes; neural controllers with eye weights get an EyeReader. Graph brains find their eyes in spec."
           }
         },
         "Returns": {
@@ -1345,15 +1462,44 @@
           }
         }
       },
-      "SensorSpec": {
-        "Purpose": "A sensor the compiled brain reads: a joint-angle sensor (one degree of freedom of a joint) or a contact sensor (one face of a body).",
+      "EyeSpec": {
+        "Purpose": "One generated eye: its MuJoCo body and the sign that mirrors its readings (PhenotypeBuilder.eyes).",
         "Constructor": {
-          "Signature": "SensorSpec(kind: 'str', joint_name: 'str' = '', joint_type: 'str' = '', index: 'int' = 0, body_name: 'str' = '', face: 'str' = '') -> None -> None",
+          "Signature": "EyeSpec(body_name: str, reflection_determinant: float = 1.0) -> None",
+          "Parameters": {
+            "body_name": {
+              "Type": "str",
+              "Default": "required",
+              "Description": "MuJoCo body name of the eye."
+            },
+            "reflection_determinant": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "-1 for an eye built through an odd number of symmetry reflections, else 1; multiplies the elevation reading."
+            }
+          },
+          "Raises": []
+        },
+        "Attributes": {
+          "body_name": {
+            "Type": "str",
+            "Description": "MuJoCo body name of the eye."
+          },
+          "reflection_determinant": {
+            "Type": "float",
+            "Description": "-1 for a mirrored eye, else 1."
+          }
+        }
+      },
+      "SensorSpec": {
+        "Purpose": "A sensor the compiled brain reads: a joint-angle sensor (one degree of freedom of a joint), a contact sensor (one face of a body), or a light sensor (one channel of an eye).",
+        "Constructor": {
+          "Signature": "SensorSpec(kind: str, joint_name: str = '', joint_type: str = '', index: int = 0, body_name: str = '', face: str = '', channel: str = '', reflection_determinant: float = 1.0) -> None",
           "Parameters": {
             "kind": {
               "Type": "str",
               "Default": "required",
-              "Description": "angle or contact."
+              "Description": "angle, contact or light."
             },
             "joint_name": {
               "Type": "str",
@@ -1373,12 +1519,22 @@
             "body_name": {
               "Type": "str",
               "Default": "\"\"",
-              "Description": "Contact sensors: MuJoCo body name."
+              "Description": "Contact and light sensors: MuJoCo body name."
             },
             "face": {
               "Type": "str",
               "Default": "\"\"",
               "Description": "Contact sensors: +x, -x, +y, -y, +z or -z."
+            },
+            "channel": {
+              "Type": "str",
+              "Default": "''",
+              "Description": "Light sensors: light, lightaz or lightel."
+            },
+            "reflection_determinant": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "Light sensors: -1 for a mirrored eye (see EyeSpec), else 1."
             }
           },
           "Raises": []
@@ -1386,7 +1542,7 @@
         "Attributes": {
           "kind": {
             "Type": "str",
-            "Description": "angle or contact."
+            "Description": "angle, contact or light."
           },
           "joint_name": {
             "Type": "str",
@@ -1402,11 +1558,19 @@
           },
           "body_name": {
             "Type": "str",
-            "Description": "Contact sensors: MuJoCo body name."
+            "Description": "Contact and light sensors: MuJoCo body name."
           },
           "face": {
             "Type": "str",
             "Description": "Contact sensors: +x, -x, +y, -y, +z or -z."
+          },
+          "channel": {
+            "Type": "str",
+            "Description": "Light sensors: light, lightaz or lightel."
+          },
+          "reflection_determinant": {
+            "Type": "float",
+            "Description": "Light sensors: -1 for a mirrored eye (see EyeSpec), else 1."
           }
         },
         "Methods": {}
@@ -1531,7 +1695,7 @@
       "ActuatorController": {
         "Purpose": "ActuatorController(motor_names: 'tuple[str, ...]', joint_name: 'str', joint_type: 'str', control_mode: 'str', ctrlranges: 'tuple[tuple[float, float], ...]', neural_w1: 'tuple[tuple[float, ...], ...]' = (), neural_b1: 'tuple[float, ...]' = (), neural_w2: 'tuple[tuple[float, ...], ...]' = (), neural_b2: 'tuple[float, ...]' = (), amp: 'float' = 0.0, freq: 'float' = 0.0, phase: 'float' = 0.0, oscillator_freq: 'float' = 0.0, neural_spec: 'NeuralSpec | None' = None)",
         "Constructor": {
-          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0, neural_spec: NeuralSpec | None = None) -> None",
+          "Signature": "ActuatorController(motor_names: tuple[str, ...], joint_name: str, joint_type: str, control_mode: str, ctrlranges: tuple[tuple[float, float], ...], neural_w1: tuple[tuple[float, ...], ...] = (), neural_b1: tuple[float, ...] = (), neural_w2: tuple[tuple[float, ...], ...] = (), neural_b2: tuple[float, ...] = (), amp: float = 0.0, freq: float = 0.0, phase: float = 0.0, oscillator_freq: float = 0.0, neural_spec: NeuralSpec | None = None, neural_eye_w1: tuple[tuple[float, ...], ...] = ()) -> None",
           "Parameters": {
             "motor_names": {"Type": "tuple[str, ...]", "Default": "required", "Description": "Generated MuJoCo motor names for this joint, one per actuated axis."},
             "joint_name": {"Type": "str", "Default": "required", "Description": "Generated MuJoCo joint name."},
@@ -1546,11 +1710,17 @@
             "freq": {"Type": "float", "Default": "0.0", "Description": "Effective sine angular frequency in rad/s: Genotype.global_control_freq × the connection's control_freq (divide by 2π for Hz). Used only in sine mode."},
             "phase": {"Type": "float", "Default": "0.0", "Description": "Sine phase offset."},
             "oscillator_freq": {"Type": "float", "Default": "0.0", "Description": "Angular frequency in rad/s of the global oscillator input, sin(oscillator_freq × time), that neural mode feeds to every network (Genotype.global_control_freq)."},
-            "neural_spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape (extra input features and hidden size) of the neural controller; None means the original layout."}
+            "neural_spec": {"Type": "NeuralSpec | None", "Default": "None", "Description": "Network shape (extra input features and hidden size) of the neural controller; None means the original layout."},
+            "neural_eye_w1": {"Type": "tuple[tuple[float, ...], ...]", "Default": "()", "Description": "Neural mode: the connection's eye weights (ConnectionGene.neural_eye_w1); empty when the joint ignores the eyes."}
           },
           "Raises": []
         },
-        "Attributes": {},
+        "Attributes": {
+          "neural_eye_w1": {
+            "Type": "tuple[tuple[float, ...], ...]",
+            "Description": "Neural mode: the connection's eye weights (ConnectionGene.neural_eye_w1); empty when the joint ignores the eyes."
+          }
+        },
         "Methods": {}
       }
     },
@@ -1591,6 +1761,55 @@
       }
     },
     "Exceptions": {}
+  },
+  "evc3d.light": {
+    "Overview": {
+      "Purpose": "Light sensing by eye body parts (MuJoCo-free math). Each eye senses the light_source site with three signals in its own body frame: light = 1 / (1 + (d / LIGHT_REFERENCE_DISTANCE)^2), lightaz = atan2(u_y, u_x) / pi (azimuth around the eye's +X axis), and lightel = asin(u_z) / (pi / 2) (elevation), where u is the unit direction to the light. The eye senses in every direction and nothing blocks the light. Mirrored eyes multiply the elevation by their reflection determinant, so they report the mirror image of the original eye's readings.",
+      "Main_Use_Cases": [
+        "Compute one eye's readings (control.EyeReader for neural networks, BrainRuntime light sensors for graph brains)",
+        "Name the light source site and the light channels"
+      ],
+      "Related_Modules": [
+        "evc3d.control",
+        "evc3d.brain_genes",
+        "evc3d.phenotype",
+        "evc3d.evolution_tasks.swimming_target"
+      ]
+    },
+    "Classes": {},
+    "Functions": {
+      "eye_reading": {
+        "Signature": "eye_reading(eye_position: Sequence[float], eye_rotation: Sequence[Sequence[float]], source_position: Sequence[float], reflection_determinant: float = 1.0) -> tuple[float, float, float]",
+        "Purpose": "Return (light, lightaz, lightel) for one eye; both angles read 0 when the light is at the eye.",
+        "Parameters": {
+          "eye_position": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Eye body position (world)."
+          },
+          "eye_rotation": {
+            "Type": "Sequence[Sequence[float]]",
+            "Default": "required",
+            "Description": "Eye body rotation matrix (MuJoCo xmat as 3x3)."
+          },
+          "source_position": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Light source position (world)."
+          },
+          "reflection_determinant": {
+            "Type": "float",
+            "Default": "1.0",
+            "Description": "EyeSpec.reflection_determinant."
+          }
+        },
+        "Returns": {
+          "Type": "tuple[float, float, float]",
+          "Description": "Intensity in (0, 1], azimuth and elevation in [-1, 1]."
+        },
+        "Raises": []
+      }
+    }
   },
   "evc3d.evaluation": {
     "Overview": {
@@ -1765,7 +1984,7 @@
       "EnvironmentFamily": {
         "Purpose": "Declarative MuJoCo physics and initial placement for one task.",
         "Constructor": {
-          "Signature": "EnvironmentFamily(name: str = swimming, timestep: float = 0.01, gravity: float = 0.0, fluid_density: float | None = 1000.0, fluid_viscosity: float | None = 0.001, fluid_shape: str | None = None, fluid_coef: Sequence[float] | None = None, body_density: float = 500.0, body_friction: Sequence[float] = (1.0, 0.5, 0.5), creature_contype: int = 0, creature_conaffinity: int = 0, self_collision_contype: int = 2, self_collision_conaffinity: int = 2, floor_position: Sequence[float] = (0.0, 0.0, -0.05), floor_size: Sequence[float] = (5.0, 5.0, 0.1), floor_contype: int = 0, floor_conaffinity: int = 0, initial_root_position: Sequence[float] = (0.0, 0.0, 0.6), initial_floor_clearance: float | None = None, supports_scheduled_gravity: bool = False, initialization_callback: Callable | None = None) -> None",
+          "Signature": "EnvironmentFamily(name: str = 'swimming', timestep: float = 0.01, gravity: float = 0.0, fluid_density: float | None = 1000.0, fluid_viscosity: float | None = 0.001, fluid_shape: str | None = None, fluid_coef: Sequence[float] | None = None, body_density: float = 500.0, body_friction: Sequence[float] = (1.0, 0.5, 0.5), creature_contype: int = 0, creature_conaffinity: int = 0, self_collision_contype: int = 2, self_collision_conaffinity: int = 2, floor_position: Sequence[float] = (0.0, 0.0, -0.05), floor_size: Sequence[float] = (5.0, 5.0, 0.1), floor_contype: int = 0, floor_conaffinity: int = 0, initial_root_position: Sequence[float] = (0.0, 0.0, 0.6), initial_floor_clearance: float | None = None, integrator: str = 'Euler', physics_substeps: int = 1, supports_scheduled_gravity: bool = False, light_source: bool = False, initialization_callback: Callable | None = None) -> None",
           "Parameters": {
             "name": {"Type": "str", "Default": "'swimming'", "Description": "Gene or object name."},
             "timestep": {"Type": "float", "Default": "0.01", "Description": "Physics timestep in seconds."},
@@ -1789,11 +2008,17 @@
             "integrator": {"Type": "str", "Default": "\"Euler\"", "Description": "MuJoCo integrator: Euler (MuJoCo default, semi-implicit), RK4, implicit, or implicitfast."},
             "physics_substeps": {"Type": "int", "Default": "1", "Description": "MuJoCo steps per control step; the model timestep is timestep / physics_substeps while controllers still update once per timestep."},
             "supports_scheduled_gravity": {"Type": "bool", "Default": "False", "Description": "Whether evolve --gradual-gravity-change is allowed."},
+            "light_source": {"Type": "bool", "Default": "False", "Description": "Emit the light_source site that eyes sense; the task's initialization_callback places it each episode."},
             "initialization_callback": {"Type": "Callable | None", "Default": "None", "Description": "Optional task-specific placement callback (model, data, config) -> failure or None."}
           },
           "Raises": []
         },
-        "Attributes": {},
+        "Attributes": {
+          "light_source": {
+            "Type": "bool",
+            "Description": "Emit the light_source site that eyes sense; the task's initialization_callback places it each episode."
+          }
+        },
         "Methods": {}
       },
       "EvaluationConfig": {
@@ -2011,22 +2236,28 @@
       "RolloutPolicy": {
         "Purpose": "Declarative simulation behavior used by the shared evaluation engine.",
         "Constructor": {
-          "Signature": "RolloutPolicy(passive_baseline: bool = False, track_floor_contact: bool = False, track_root_upright: bool = False, horizontal_origin_distance: bool = False) -> None",
+          "Signature": "RolloutPolicy(passive_baseline: bool = False, track_floor_contact: bool = False, track_root_upright: bool = False, horizontal_origin_distance: bool = False, track_target: bool = False) -> None",
           "Parameters": {
             "passive_baseline": {"Type": "bool", "Default": "False", "Description": "Also run a zero-control episode for a fitness-gain comparison."},
             "track_floor_contact": {"Type": "bool", "Default": "False", "Description": "Measure distance until first floor contact."},
             "track_root_upright": {"Type": "bool", "Default": "False", "Description": "Track the root's upright error."},
-            "horizontal_origin_distance": {"Type": "bool", "Default": "False", "Description": "Ignore vertical displacement in distances."}
+            "horizontal_origin_distance": {"Type": "bool", "Default": "False", "Description": "Ignore vertical displacement in distances."},
+            "track_target": {"Type": "bool", "Default": "False", "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."}
           },
           "Raises": []
         },
-        "Attributes": {},
+        "Attributes": {
+          "track_target": {
+            "Type": "bool",
+            "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."
+          }
+        },
         "Methods": {}
       },
       "TaskDefinition": {
         "Purpose": "Complete public definition exported by one task module.",
         "Constructor": {
-          "Signature": "TaskDefinition(name: str, config_type: type, result_type: type, fitness_callback: Callable, rollout_policy: RolloutPolicy, environment: EnvironmentFamily, title: str, result_fields: tuple[ResultField, ...], order: int, failed_task_callback: Callable | None = None, config: EvaluationConfig | None = None) -> None",
+          "Signature": "TaskDefinition(name: str, config_type: type, result_type: type, fitness_callback: Callable, rollout_policy: RolloutPolicy, environment: EnvironmentFamily, title: str, result_fields: tuple[ResultField, ...], order: int, failed_task_callback: Callable | None = None, config: EvaluationConfig | None = None, allow_eye_evolution: bool = False) -> None",
           "Parameters": {
             "name": {"Type": "str", "Default": "required", "Description": "Gene or object name."},
             "config_type": {"Type": "type", "Default": "required", "Description": "Task config dataclass."},
@@ -2038,11 +2269,17 @@
             "result_fields": {"Type": "tuple[ResultField, ...]", "Default": "required", "Description": "Task-specific fields printed by evaluate."},
             "order": {"Type": "int", "Default": "required", "Description": "Sort order in task listings."},
             "failed_task_callback": {"Type": "Callable | None", "Default": "None", "Description": "(config, reason) -> failure result; defaults to failed_result for result_type."},
-            "config": {"Type": "EvaluationConfig | None", "Default": "None", "Description": "Task evaluation config (scoring, start-rule, and stability settings)."}
+            "config": {"Type": "EvaluationConfig | None", "Default": "None", "Description": "Task evaluation config (scoring, start-rule, and stability settings)."},
+            "allow_eye_evolution": {"Type": "bool", "Default": "False", "Description": "Default for whether mutation may turn parts into eyes and back and create fresh eyes; evc3d evolve --eye-evolution overrides it."}
           },
           "Raises": []
         },
-        "Attributes": {},
+        "Attributes": {
+          "allow_eye_evolution": {
+            "Type": "bool",
+            "Description": "Default for whether mutation may turn parts into eyes and back and create fresh eyes; evc3d evolve --eye-evolution overrides it."
+          }
+        },
         "Methods": {}
       }
     },
@@ -2148,7 +2385,7 @@
         "Raises": []
       },
       "initial_population": {
-        "Signature": "initial_population(seed_genotype: Genotype, population_size: int, initial_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
+        "Signature": "initial_population(seed_genotype: Genotype, population_size: int, initial_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
         "Purpose": "Build the starting population from the seed genotype and random mutations.",
         "Parameters": {
           "seed_genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype the initial population is derived from."},
@@ -2158,13 +2395,14 @@
           "allow_topology_mutations": {"Type": "bool", "Default": "True", "Description": "Allow mutations that add, remove, or relink genes."},
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
+          "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "list[Genotype]", "Description": "Initial genotypes."},
         "Raises": []
       },
       "mutate_quietly": {
-        "Signature": "mutate_quietly(genotype: Genotype, mutation_count: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05) -> None",
+        "Signature": "mutate_quietly(genotype: Genotype, mutation_count: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> None",
         "Purpose": "Apply genotype mutations while suppressing mutation log output.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build, evaluate, or mutate."},
@@ -2173,13 +2411,14 @@
           "allow_topology_mutations": {"Type": "bool", "Default": "True", "Description": "Allow mutations that add, remove, or relink genes."},
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
+          "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "None", "Description": "Nothing; mutates the genotype in place."},
         "Raises": []
       },
       "next_population": {
-        "Signature": "next_population(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
+        "Signature": "next_population(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
         "Purpose": "Select elites and tournament winners, then mutate them into the next generation.",
         "Parameters": {
           "evaluated": {"Type": "list[EvaluatedCreature]", "Default": "required", "Description": "Evaluated creatures of the current generation, sorted by fitness (best first)."},
@@ -2192,13 +2431,14 @@
           "allow_topology_mutations": {"Type": "bool", "Default": "True", "Description": "Allow mutations that add, remove, or relink genes."},
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
+          "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "list[Genotype]", "Description": "Next generation's genotypes."},
         "Raises": []
       },
       "next_population_with_mutation_flags": {
-        "Signature": "next_population_with_mutation_flags(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05) -> tuple[list[Genotype], list[bool]]",
+        "Signature": "next_population_with_mutation_flags(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> tuple[list[Genotype], list[bool]]",
         "Purpose": "Select the next generation and flag children that changed by mutation.",
         "Parameters": {
           "evaluated": {"Type": "list[EvaluatedCreature]", "Default": "required", "Description": "Evaluated creatures of the current generation, sorted by fitness (best first)."},
@@ -2211,6 +2451,7 @@
           "allow_topology_mutations": {"Type": "bool", "Default": "True", "Description": "Allow mutations that add, remove, or relink genes."},
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
+          "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "tuple[list[Genotype], list[bool]]", "Description": "Next generation's genotypes and a parallel list of changed_by_mutation flags."},
@@ -2581,6 +2822,254 @@
       }
     },
     "Functions": {},
+    "Exceptions": {}
+  },
+  "evc3d.evolution_tasks.swimming_target": {
+    "Overview": {
+      "Purpose": "Task module for `swimming_target`: swim to a light source placed at a random 3D position and stay there. Each genotype is scored on target_episodes targets in opposite pairs +r*v / -r*v around the starting center of mass (so a creature that ignores its eyes closes at most 0 on average), and the results are averaged. Fitness is closure_weight * mean_target_closure / max target distance minus control-energy, angular-speed and volume penalties (no per-body penalty and a lighter energy weight than other swimming tasks), where per step the creature has closed d0 - max(d, reach_radius) meters. Exports its config and result dataclasses, `target_offsets`, `place_light_source` (the environment's initialization callback), `fitness_callback`, `TASK_ENVIRONMENT`, and `TASK_DEFINITION`.",
+      "Main_Use_Cases": [],
+      "Related_Modules": [
+        "evc3d.evolution_tasks",
+        "evc3d.light",
+        "evc3d.evaluation"
+      ]
+    },
+    "Classes": {
+      "SwimmingTargetEvaluationConfig": {
+        "Purpose": "Frozen dataclass of simulation settings, target layout, and fitness weights for swimming_target.",
+        "Constructor": {
+          "Signature": "SwimmingTargetEvaluationConfig(settle_seconds: float = 0.0, max_creature_height: float = 0.0, min_center_height_fraction: float = 0.0, initial_floor_contact_policy: str = 'allow', episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.0, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
+          "Parameters": {
+            "settle_seconds": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Seconds to settle before the episode starts."
+            },
+            "max_creature_height": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Start rule: maximum creature height in meters (0 disables)."
+            },
+            "min_center_height_fraction": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Start rule: minimum center height as a fraction of creature height."
+            },
+            "initial_floor_contact_policy": {
+              "Type": "str",
+              "Default": "'allow'",
+              "Description": "Start rule: allow, no_penetration (reject floor penetration), or no_contact (reject any floor contact)."
+            },
+            "episode_seconds": {
+              "Type": "float",
+              "Default": "10.0",
+              "Description": "Scored episode length in simulated seconds."
+            },
+            "max_body_count": {
+              "Type": "int",
+              "Default": "500",
+              "Description": "Maximum phenotype body count."
+            },
+            "self_collision": {
+              "Type": "bool",
+              "Default": "False",
+              "Description": "Let non-parent body parts collide."
+            },
+            "disallow_collision": {
+              "Type": "bool",
+              "Default": "False",
+              "Description": "Disqualify creatures whose non-parent parts collide."
+            },
+            "target_direction": {
+              "Type": "Sequence[float]",
+              "Default": "(1.0, 0.0, 0.0)",
+              "Description": "Direction of forward progress."
+            },
+            "body_count_weight": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Fitness penalty per body; 0 here (other tasks 0.001) so a single still body does not beat creatures that keep the parts sensing needs."
+            },
+            "volume_weight": {
+              "Type": "float",
+              "Default": "0.01",
+              "Description": "Fitness penalty per cubic meter above volume_penalty_cutoff."
+            },
+            "volume_penalty_cutoff": {
+              "Type": "float",
+              "Default": "0.1",
+              "Description": "Volume allowed without penalty, in cubic meters."
+            },
+            "min_body_volume": {
+              "Type": "float",
+              "Default": "1e-06",
+              "Description": "Minimum volume per body part, in cubic meters."
+            },
+            "min_total_volume": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Minimum total volume, in cubic meters."
+            },
+            "max_volume": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "Maximum total volume, in cubic meters."
+            },
+            "build_failure_fitness": {
+              "Type": "float",
+              "Default": "-1000.0",
+              "Description": "Fitness assigned to failed or disqualified creatures."
+            },
+            "max_abs_state_value": {
+              "Type": "float",
+              "Default": "1000000.0",
+              "Description": "Instability limit for |qpos|."
+            },
+            "max_abs_velocity": {
+              "Type": "float",
+              "Default": "1000.0",
+              "Description": "Instability limit for |qvel|."
+            },
+            "max_abs_acceleration": {
+              "Type": "float",
+              "Default": "100000.0",
+              "Description": "Instability limit for |qacc|."
+            },
+            "closure_weight": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "Weight of the time-averaged closure (divided by the largest target distance)."
+            },
+            "energy_weight": {
+              "Type": "float",
+              "Default": "1e-07",
+              "Description": "Control-energy penalty weight; 10x lighter than other swimming tasks so small exploratory movements do not lose to standing still."
+            },
+            "angular_speed_weight": {
+              "Type": "float",
+              "Default": "0.01",
+              "Description": "Mean angular-speed penalty weight."
+            },
+            "target_episodes": {
+              "Type": "int",
+              "Default": "6",
+              "Description": "Targets per evaluation; even, since targets come in opposite pairs."
+            },
+            "target_distance_range": {
+              "Type": "Sequence[float]",
+              "Default": "(0.3, 2.0)",
+              "Description": "Target distance range (MIN, MAX) in meters; reach_radius < MIN <= MAX."
+            },
+            "target_seed": {
+              "Type": "int",
+              "Default": "0",
+              "Description": "Seed of the target positions (evolve derives a new one each generation unless --target-resample fixed)."
+            },
+            "target_index": {
+              "Type": "int",
+              "Default": "0",
+              "Description": "Which target an episode uses; evaluation runs every index, view shows one."
+            },
+            "reach_radius": {
+              "Type": "float",
+              "Default": "0.1",
+              "Description": "Distance in meters within which the creature counts as at the target."
+            }
+          },
+          "Raises": []
+        },
+        "Attributes": {
+          "closure_weight": {
+            "Type": "float",
+            "Description": "Weight of the time-averaged closure (divided by the largest target distance)."
+          },
+          "energy_weight": {
+            "Type": "float",
+            "Description": "Control-energy penalty weight; 10x lighter than other swimming tasks so small exploratory movements do not lose to standing still."
+          },
+          "angular_speed_weight": {
+            "Type": "float",
+            "Description": "Mean angular-speed penalty weight."
+          },
+          "target_episodes": {
+            "Type": "int",
+            "Description": "Targets per evaluation; even, since targets come in opposite pairs."
+          },
+          "target_distance_range": {
+            "Type": "Sequence[float]",
+            "Description": "Target distance range (MIN, MAX) in meters; reach_radius < MIN <= MAX."
+          },
+          "target_seed": {
+            "Type": "int",
+            "Description": "Seed of the target positions (evolve derives a new one each generation unless --target-resample fixed)."
+          },
+          "target_index": {
+            "Type": "int",
+            "Description": "Which target an episode uses; evaluation runs every index, view shows one."
+          },
+          "reach_radius": {
+            "Type": "float",
+            "Description": "Distance in meters within which the creature counts as at the target."
+          }
+        },
+        "Methods": {},
+        "Example": "config = SwimmingAwayEvaluationConfig(episode_seconds=6.0)"
+      }
+    },
+    "Functions": {
+      "target_offsets": {
+        "Signature": "target_offsets(seed: int, episodes: int, distance_range: Sequence[float]) -> list[np.ndarray]",
+        "Purpose": "Target positions relative to the starting center of mass, in episode order: episodes 2k and 2k+1 are the opposite pair +r*v and -r*v, with a random 3D direction v and distance r per pair.",
+        "Parameters": {
+          "seed": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Target seed."
+          },
+          "episodes": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Number of targets (even)."
+          },
+          "distance_range": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "(MIN, MAX) distance in meters."
+          }
+        },
+        "Returns": {
+          "Type": "list[np.ndarray]",
+          "Description": "One 3D offset per episode."
+        },
+        "Raises": []
+      },
+      "place_light_source": {
+        "Signature": "place_light_source(model, data, config: SwimmingTargetEvaluationConfig) -> str | None",
+        "Purpose": "Environment initialization callback: move the light_source site to the center of mass plus this episode's target offset.",
+        "Parameters": {
+          "model": {
+            "Type": "mujoco.MjModel",
+            "Default": "required",
+            "Description": "Compiled MuJoCo model (its site_pos is updated)."
+          },
+          "data": {
+            "Type": "mujoco.MjData",
+            "Default": "required",
+            "Description": "Placed simulation state."
+          },
+          "config": {
+            "Type": "SwimmingTargetEvaluationConfig",
+            "Default": "required",
+            "Description": "Task config (target_seed, target_episodes, target_distance_range, target_index)."
+          }
+        },
+        "Returns": {
+          "Type": "str | None",
+          "Description": "A failure reason when the model has no light source, else None."
+        },
+        "Raises": []
+      }
+    },
     "Exceptions": {}
   },
   "evc3d.evolution_tasks.walking_x": {
@@ -3249,7 +3738,7 @@
       "BrainInstance": {
         "Purpose": "One generated body part as the brain compiler sees it.",
         "Constructor": {
-          "Signature": "BrainInstance(node_name: 'str', body_name: 'str', connection_name: 'Optional[str]', parent: 'Optional[int]', children: 'Dict[str, List[int]]' = <factory>, joint_name: 'str' = '', joint_type: 'str' = '', motor_names: 'Tuple[str, ...]' = (), ctrlrange: 'Tuple[float, float]' = (-1.0, 1.0)) -> None -> None",
+          "Signature": "BrainInstance(node_name: str, body_name: str, connection_name: Optional[str], parent: Optional[int], children: Dict[str, List[int]] = <factory>, joint_name: str = '', joint_type: str = '', motor_names: Tuple[str, ...] = (), ctrlrange: Tuple[float, float] = (-1.0, 1.0), is_eye: bool = False, reflection_determinant: float = 1.0) -> None",
           "Parameters": {
             "node_name": {
               "Type": "str",
@@ -3295,6 +3784,16 @@
               "Type": "Tuple[float, float]",
               "Default": "(-1.0, 1.0)",
               "Description": "Control range of the joint's motors."
+            },
+            "is_eye": {
+              "Type": "bool",
+              "Default": "False",
+              "Description": "The part is an eye, so light sources resolve on it."
+            },
+            "reflection_determinant": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "Eyes: -1 when mirrored, else 1 (see EyeSpec)."
             }
           },
           "Raises": []
@@ -3335,6 +3834,14 @@
           "ctrlrange": {
             "Type": "Tuple[float, float]",
             "Description": "Control range of the joint's motors."
+          },
+          "is_eye": {
+            "Type": "bool",
+            "Description": "The part is an eye, so light sources resolve on it."
+          },
+          "reflection_determinant": {
+            "Type": "float",
+            "Description": "Eyes: -1 when mirrored, else 1 (see EyeSpec)."
           }
         },
         "Methods": {}

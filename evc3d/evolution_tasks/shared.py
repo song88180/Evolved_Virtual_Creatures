@@ -57,6 +57,9 @@ class RolloutPolicy:
     track_floor_contact: bool = False
     track_root_upright: bool = False
     horizontal_origin_distance: bool = False
+    # Score one episode per target (``config.target_episodes``, each with its
+    # ``target_index``) and report distances to the ``light_source`` site.
+    track_target: bool = False
 
 
 @dataclass
@@ -74,6 +77,9 @@ class TaskDefinition:
     order: int
     failed_task_callback: Callable | None = None
     config: EvaluationConfig | None = None
+    # Default for whether mutation may turn parts into eyes (and back) and
+    # create fresh eyes; ``evc3d evolve --eye-evolution`` overrides it.
+    allow_eye_evolution: bool = False
     _default_environment: EnvironmentFamily = field(init=False, repr=False)
 
     def __post_init__(self) -> None:

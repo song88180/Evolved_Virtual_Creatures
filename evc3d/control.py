@@ -8,8 +8,14 @@ import mujoco
 import numpy as np
 
 from .brain_functions import clamp_signal, evaluate_neuron, initial_state
-from .brain_genes import SENSOR_ANGLE
-from .controller_spec import OUTPUT_SMOOTHING, ActuatorController, BrainSpec
+from .brain_genes import SENSOR_ANGLE, SENSOR_LIGHT
+from .controller_spec import (
+    OUTPUT_SMOOTHING,
+    ActuatorController,
+    BrainSpec,
+    EyeSpec,
+)
+from .light import LIGHT_CHANNELS, LIGHT_SIGNALS_PER_EYE, LIGHT_SOURCE_SITE, eye_reading
 
 BRAIN_STEPS_PER_CONTROL_STEP = 2
 
@@ -41,6 +47,11 @@ def apply_controller(
     if isinstance(brain, BrainRuntime):
         brain.step(model, data)
     neural_runtime = brain if isinstance(brain, NeuralRuntime) else None
+    eye_inputs = (
+        neural_runtime.eyes.read(model, data)
+        if neural_runtime is not None and neural_runtime.eyes is not None
+        else None
+    )
     floor_contact_bodies: set[int] | None = None
     for controller in actuator_controllers:
         if controller.control_mode == "graph":
@@ -53,7 +64,7 @@ def apply_controller(
                 floor_contact_bodies = _floor_contact_bodies(model, data)
             _apply_neural_controller(
                 model, data, actuator_ids, controller,
-                neural_runtime, floor_contact_bodies or set(),
+                neural_runtime, floor_contact_bodies or set(), eye_inputs,
             )
         else:
             raise ValueError(f"Unknown control mode: {controller.control_mode!r}")
@@ -75,20 +86,61 @@ ROOT_LINEAR_VELOCITY_SCALE = 1.0  # m/s
 ROOT_ANGULAR_VELOCITY_SCALE = 3.0  # rad/s
 
 
-class NeuralRuntime:
-    """Per-episode memory of neural controllers that need it.
+class EyeReader:
+    """Reads every eye's light signals (``evc3d.light``) from a running model.
 
-    Holds each such joint's previous output and previous hidden activations
-    (for the ``prev_output``, ``recurrent`` and ``smooth`` features). Create a
-    new one for every episode.
+    ``read`` returns ``3 * len(eyes)`` values in build order: each eye's
+    intensity, azimuth and elevation. Without a ``light_source`` site in the
+    model every value is 0.
     """
 
-    def __init__(self, controllers: list[ActuatorController]):
+    def __init__(self, model: mujoco.MjModel, eyes: list[EyeSpec]):
+        self.source_id = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_SITE, LIGHT_SOURCE_SITE
+        )
+        self.eyes: list[tuple[int, float]] = []
+        for eye in eyes:
+            body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, eye.body_name)
+            if body_id < 0:
+                raise ValueError(f"Unknown eye body: {eye.body_name!r}")
+            self.eyes.append((body_id, eye.reflection_determinant))
+        self.values = np.zeros(LIGHT_SIGNALS_PER_EYE * len(self.eyes))
+
+    def read(self, model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
+        if self.source_id < 0:
+            self.values[:] = 0.0
+            return self.values
+        source = data.site_xpos[self.source_id]
+        for index, (body_id, determinant) in enumerate(self.eyes):
+            start = LIGHT_SIGNALS_PER_EYE * index
+            self.values[start:start + LIGHT_SIGNALS_PER_EYE] = eye_reading(
+                data.xpos[body_id],
+                data.xmat[body_id].reshape(3, 3),
+                source,
+                determinant,
+            )
+        return self.values
+
+
+class NeuralRuntime:
+    """Per-episode memory and sensing of neural controllers that need it.
+
+    Holds each such joint's previous output and previous hidden activations
+    (for the ``prev_output``, ``recurrent`` and ``smooth`` features), and the
+    eye reader when the creature has eyes. Create a new one for every episode.
+    """
+
+    def __init__(
+        self,
+        controllers: list[ActuatorController],
+        eyes: "EyeReader | None" = None,
+    ):
         self.states: dict[str, dict[str, np.ndarray]] = {
             controller.joint_name: _fresh_neural_state(controller)
             for controller in controllers
             if controller.control_mode == "neural" and controller.neural_spec.stateful
         }
+        self.eyes = eyes
 
 
 def _fresh_neural_state(controller: ActuatorController) -> dict[str, np.ndarray]:
@@ -105,6 +157,7 @@ def _apply_neural_controller(
     controller: ActuatorController,
     runtime: "NeuralRuntime | None" = None,
     floor_contact_bodies: set[int] | None = None,
+    eye_inputs: np.ndarray | None = None,
 ) -> None:
     spec = controller.neural_spec
     state = None
@@ -115,10 +168,17 @@ def _apply_neural_controller(
     observation = _neural_observation(
         model, data, controller, floor_contact_bodies or set(), state
     )
-    hidden = np.tanh(
+    hidden_input = (
         np.asarray(controller.neural_w1, dtype=float) @ observation
         + np.asarray(controller.neural_b1, dtype=float)
     )
+    if controller.neural_eye_w1 and eye_inputs is not None and eye_inputs.size:
+        # Weights may cover fewer or more eyes than the body has: missing
+        # columns read as zero and extra columns are ignored.
+        eye_weights = np.asarray(controller.neural_eye_w1, dtype=float)
+        count = min(eye_weights.shape[1], eye_inputs.size)
+        hidden_input += eye_weights[:, :count] @ eye_inputs[:count]
+    hidden = np.tanh(hidden_input)
     raw_outputs = np.tanh(
         np.asarray(controller.neural_w2, dtype=float) @ hidden
         + np.asarray(controller.neural_b2, dtype=float)
@@ -263,19 +323,26 @@ def create_brain_runtime(
     spec: BrainSpec | None,
     physics_substeps: int = 1,
     controllers: list[ActuatorController] | None = None,
+    eyes: list[EyeSpec] | None = None,
 ) -> "BrainRuntime | NeuralRuntime | None":
     """Return fresh per-episode controller memory, or None when nothing needs any.
 
     A graph brain gets a ``BrainRuntime`` (updates once per control step, which
     is ``physics_substeps`` MuJoCo steps long). Otherwise, when ``controllers``
-    include neural networks with memory features, a ``NeuralRuntime``.
+    include neural networks with memory features, or read ``eyes``, a
+    ``NeuralRuntime``. ``eyes`` is ``PhenotypeBuilder.eyes``; graph brains
+    find their eyes in ``spec`` instead.
     """
     if spec is not None:
         return BrainRuntime(model, spec, model.opt.timestep * physics_substeps)
-    if controllers and any(
-        c.control_mode == "neural" and c.neural_spec.stateful for c in controllers
-    ):
-        return NeuralRuntime(controllers)
+    neural = [c for c in controllers or () if c.control_mode == "neural"]
+    eye_reader = (
+        EyeReader(model, eyes)
+        if eyes and any(c.neural_eye_w1 for c in neural)
+        else None
+    )
+    if eye_reader is not None or any(c.neural_spec.stateful for c in neural):
+        return NeuralRuntime(controllers, eye_reader)
     return None
 
 
@@ -297,6 +364,11 @@ class BrainRuntime:
             for effector in spec.effectors
         ]
         self._angle_sensors: list[tuple[int, int, int, bool]] = []
+        # (slot, eye body id, channel index, reflection determinant)
+        self._light_sensors: list[tuple[int, int, int, float]] = []
+        self._light_source_id = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_SITE, LIGHT_SOURCE_SITE
+        )
         self._contact_sensors: dict[tuple[int, str], int] = {}
         self._contact_bodies: dict[int, int] = {}  # geom id -> body id
         for offset, sensor in enumerate(spec.sensors):
@@ -312,6 +384,18 @@ class BrainRuntime:
                     int(model.jnt_qposadr[joint_id]),
                     sensor.index,
                     sensor.joint_type == "ball",
+                ))
+            elif sensor.kind == SENSOR_LIGHT:
+                body_id = mujoco.mj_name2id(
+                    model, mujoco.mjtObj.mjOBJ_BODY, sensor.body_name
+                )
+                if body_id < 0:
+                    raise ValueError(f"Unknown eye body for brain: {sensor.body_name!r}")
+                self._light_sensors.append((
+                    slot,
+                    body_id,
+                    LIGHT_CHANNELS.index(sensor.channel),
+                    sensor.reflection_determinant,
                 ))
             else:
                 body_id = mujoco.mj_name2id(
@@ -363,6 +447,8 @@ class BrainRuntime:
                 signals[slot] = _rotation_vector(data.qpos[qpos_adr:qpos_adr + 4])[index]
             else:
                 signals[slot] = float(data.qpos[qpos_adr])
+        if self._light_sensors:
+            self._read_light_sensors(data)
         if not self._contact_slots:
             return
         for slot in self._contact_slots:
@@ -383,6 +469,27 @@ class BrainRuntime:
                 slot = self._contact_sensors.get((body_id, face))
                 if slot is not None:
                     signals[slot] = 1.0
+
+
+    def _read_light_sensors(self, data: mujoco.MjData) -> None:
+        signals = self.signals
+        if self._light_source_id < 0:
+            for slot, *_ in self._light_sensors:
+                signals[slot] = 0.0
+            return
+        source = data.site_xpos[self._light_source_id]
+        readings: dict[int, tuple[float, float, float]] = {}
+        for slot, body_id, channel, determinant in self._light_sensors:
+            reading = readings.get(body_id)
+            if reading is None:
+                reading = eye_reading(
+                    data.xpos[body_id],
+                    data.xmat[body_id].reshape(3, 3),
+                    source,
+                    determinant,
+                )
+                readings[body_id] = reading
+            signals[slot] = reading[channel]
 
 
 def _contact_face(body_rotation: np.ndarray, outward: np.ndarray) -> str:

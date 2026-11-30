@@ -86,5 +86,10 @@ class MutationSettings:
             "control_phase_order_scale",
         }
     )
+    # Eye evolution (only when mutation(allow_eye_mutation=True)): chance a
+    # fresh random node is an eye, and the most eyes neural networks read
+    # (each eye adds 3 inputs per hidden unit to every joint network).
+    EYE_FRESH_NODE_PROBABILITY: ClassVar[float] = 0.2
+    MAX_NEURAL_EYES: ClassVar[int] = 8
     NEW_CHILD_SIZE_MIN_SCALE: ClassVar[float] = 0.1
     NEW_CHILD_SIZE_MAX_SCALE: ClassVar[float] = 1.9

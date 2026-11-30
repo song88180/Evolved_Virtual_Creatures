@@ -56,3 +56,28 @@ def test_connection_rejects_invalid_child_orientation():
             parent_face="+x",
             orientation=(0.0, 0.0, 90.0),
         )
+
+
+def test_eye_parts_are_spheres_and_only_eyes_are():
+    from evc3d.genes import NodeGene
+
+    eye = NodeGene("eye", (0.05, 0.2, 0.3), shape="sphere", part="eye")
+    assert eye.size == (0.05, 0.05, 0.05)  # a sphere's radius is size[0]
+    assert NodeGene("body", (0.1, 0.1, 0.1)).part == "body"
+    with pytest.raises(ValueError, match="eye part must have shape"):
+        NodeGene("eye", (0.05, 0.05, 0.05), shape="box", part="eye")
+    with pytest.raises(ValueError, match="eye part must have shape"):
+        NodeGene("ball", (0.05, 0.05, 0.05), shape="sphere")
+    with pytest.raises(ValueError, match="Unknown part type"):
+        NodeGene("ear", (0.05, 0.05, 0.05), part="ear")
+
+
+def test_connection_eye_weights_must_be_a_rectangular_finite_matrix():
+    connection = ConnectionGene(
+        child="child", axis=(0, 1, 0), neural_eye_w1=[[1, 2, 3], [4, 5, 6]]
+    )
+    assert connection.neural_eye_w1 == ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0))
+    with pytest.raises(ValueError, match="same length"):
+        ConnectionGene(child="child", axis=(0, 1, 0), neural_eye_w1=[[1, 2, 3], [4]])
+    with pytest.raises(ValueError, match="finite"):
+        ConnectionGene(child="child", axis=(0, 1, 0), neural_eye_w1=[[float("nan")]])

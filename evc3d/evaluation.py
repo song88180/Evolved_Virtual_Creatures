@@ -10,7 +10,7 @@ settling, safety checks) live in ``evc3d.simulation``; task loading lives in
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import Sequence
 
 import mujoco
@@ -25,6 +25,7 @@ from .evolution_tasks import config as task_config
 from .evolution_tasks import shared as task_shared
 from .genotype import Genotype
 from .graph_analysis import PhenotypeBuildAbort
+from .light import LIGHT_SOURCE_SITE
 from .phenotype import PhenotypeBuilder
 from .simulation import (
     copy_simulation_state,
@@ -59,7 +60,8 @@ def evaluate_task(
 
     ``config`` and ``environment`` override the definition's own values for
     this call only; ``definition`` itself (often a shared registry object) is
-    never modified.
+    never modified. A task with ``RolloutPolicy.track_target`` runs one
+    episode per target (``config.target_episodes``) and averages the results.
     """
     overrides = {}
     if config is not None:
@@ -78,11 +80,42 @@ def evaluate_task(
     def failed(reason: str):
         return definition.failed_task_callback(config, reason)
 
-    environment = definition.environment
     built = _build_model(genotype, definition)
     if isinstance(built, str):
         return failed(built)
     model, data, builder = built
+    if not definition.rollout_policy.track_target:
+        return _score_episode(model, data, builder, definition, config)
+
+    # One episode per target, each from a fresh state; any failure fails all.
+    results = []
+    for target_index in range(config.target_episodes):
+        result = _score_episode(
+            model,
+            mujoco.MjData(model),
+            builder,
+            definition,
+            replace(config, target_index=target_index),
+        )
+        if result.build_failed or result.disqualified:
+            return result
+        results.append(result)
+    return _average_results(results)
+
+
+def _score_episode(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    builder: PhenotypeBuilder,
+    definition: task_shared.TaskDefinition,
+    config: task_config.EvaluationConfig,
+):
+    """Start, simulate, and score one episode; return the task's result."""
+
+    def failed(reason: str):
+        return definition.failed_task_callback(config, reason)
+
+    environment = definition.environment
     # Scored start: place, enforce the start rules, and settle. Viewing calls
     # start_episode without start_check, so both start from the same state.
     failure = start_episode(
@@ -127,6 +160,29 @@ def evaluate_task(
     if not math.isfinite(result.fitness):
         return failed("Simulation produced a non-finite fitness.")
     return result
+
+
+def _average_results(results: list):
+    """Average per-target results into one result of the same type.
+
+    Fitness and float metrics are averaged (an optional metric over the
+    episodes that report it); counts, flags, and text are taken from the first
+    episode, since they do not change between targets.
+    """
+    values = {}
+    for item in fields(results[0]):
+        episode_values = [getattr(result, item.name) for result in results]
+        reported = [value for value in episode_values if value is not None]
+        if not reported:
+            values[item.name] = None
+        elif all(
+            isinstance(value, float) and not isinstance(value, bool)
+            for value in reported
+        ):
+            values[item.name] = sum(reported) / len(reported)
+        else:
+            values[item.name] = episode_values[0]
+    return type(results[0])(**values)
 
 
 def start_rule_failure(
@@ -222,6 +278,53 @@ class _FloorContactTracker:
             self.contact_position = _creature_center_of_mass(model, data)
 
 
+class _TargetTracker:
+    """Track the center of mass's distance to the target (``light_source``).
+
+    Per step the creature has closed ``d0 - max(d, reach_radius)`` meters,
+    where ``d0`` is the starting distance; the mean of that is
+    ``mean_target_closure``. Inside ``reach_radius`` counts as at the target.
+    """
+
+    def __init__(self, model, data, initial_center_of_mass, reach_radius: float):
+        self.site_id = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_SITE, LIGHT_SOURCE_SITE
+        )
+        if self.site_id < 0:
+            raise ValueError("The task tracks a target but the model has no light source.")
+        self.reach_radius = reach_radius
+        self.initial_distance = self._distance(data, initial_center_of_mass)
+        self.distance = self.initial_distance
+        self.min_distance = self.initial_distance
+        self.closure_sum = 0.0
+        self.within_reach_count = 0
+        self.sample_count = 0
+
+    def _distance(self, data, center_of_mass: np.ndarray) -> float:
+        return float(np.linalg.norm(data.site_xpos[self.site_id] - center_of_mass))
+
+    def update(self, data, center_of_mass: np.ndarray) -> None:
+        distance = self._distance(data, center_of_mass)
+        self.distance = distance
+        self.min_distance = min(self.min_distance, distance)
+        self.closure_sum += self.initial_distance - max(distance, self.reach_radius)
+        self.within_reach_count += distance <= self.reach_radius
+        self.sample_count += 1
+
+    def metrics(self) -> dict:
+        samples = max(self.sample_count, 1)
+        return {
+            "initial_target_distance": self.initial_distance,
+            "final_target_distance": self.distance,
+            "min_target_distance": self.min_distance,
+            "mean_target_closure": self.closure_sum / samples,
+            "time_within_reach_fraction": self.within_reach_count / samples,
+            "target_reached_fraction": (
+                1.0 if self.min_distance <= self.reach_radius else 0.0
+            ),
+        }
+
+
 class _UprightTracker:
     """Accumulate how far the root body's up axis tilts from vertical."""
 
@@ -265,7 +368,11 @@ def _run_episode(
     # Neuron state starts fresh for every episode, including the passive one.
     brain = (
         create_brain_runtime(
-            model, builder.brain_spec, physics_substeps, builder.actuator_controllers
+            model,
+            builder.brain_spec,
+            physics_substeps,
+            builder.actuator_controllers,
+            builder.eyes,
         )
         if apply_controls
         else None
@@ -279,6 +386,11 @@ def _run_episode(
         else None
     )
     upright = _UprightTracker.for_body(model, root_body_name)
+    target = (
+        _TargetTracker(model, data, initial_center_of_mass, config.reach_radius)
+        if policy.track_target
+        else None
+    )
     previous_time = data.time
     control_energy = 0.0
     actuator_gear_norms = np.linalg.norm(
@@ -319,6 +431,8 @@ def _run_episode(
             angular_speed_sum += float(np.linalg.norm(data.qvel[3:6]))
         if upright is not None:
             upright.update(data)
+        if target is not None:
+            target.update(data, _creature_center_of_mass(model, data))
         sample_count += 1
 
     final_center_of_mass = _creature_center_of_mass(model, data)
@@ -354,6 +468,8 @@ def _run_episode(
         / simulated_seconds,
         first_ground_contact_time=first_contact_time,
     )
+    if target is not None:
+        metrics.update(target.metrics())
     if upright is not None:
         min_center_height = (
             initial_center_of_mass[2] * config.min_center_height_fraction
@@ -429,6 +545,8 @@ def _creature_body_volumes(model: mujoco.MjModel) -> dict[int, float]:
             volume = 8.0 * float(np.prod(size[:3]))
         elif geom_type == mujoco.mjtGeom.mjGEOM_ELLIPSOID:
             volume = 4.0 / 3.0 * math.pi * float(np.prod(size[:3]))
+        elif geom_type == mujoco.mjtGeom.mjGEOM_SPHERE:
+            volume = 4.0 / 3.0 * math.pi * float(size[0]) ** 3
         elif geom_type == mujoco.mjtGeom.mjGEOM_CAPSULE:
             radius = float(size[0])
             half_length = float(size[1])

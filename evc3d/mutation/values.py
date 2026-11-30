@@ -7,7 +7,10 @@ import random
 
 from ..genes import (
     CHILD_JOINT_TYPES,
+    BODY_PART,
     BODY_SHAPES,
+    EYE_PART,
+    EYE_SHAPE,
     MAX_BODY_SIZE,
     MIN_BODY_SIZE,
     ATTACHMENT_FACES,
@@ -139,6 +142,10 @@ class ValueMutationMixin(MutationSettings):
                 min_mutation_std,
             )
             setattr(owner, field_name, mutated_value)
+            if field_name == "part":
+                return f"{target}.part: {value!r} -> {mutated_value!r}" + (
+                    self._apply_part_type(owner, random_source)
+                )
             self._repair_node_size_if_needed(owner, field_name)
             self._repair_connection_orientation_if_needed(owner, field_name)
             self._repair_neural_parameters_after_mutation(
@@ -254,6 +261,7 @@ class ValueMutationMixin(MutationSettings):
             "size": ("positive", self.MIN_SIZE_MUTATION_STD, False),
             "joint_type": ("child_joint_type", 0.0, False),
             "shape": ("body_shape", 0.0, False),
+            "part": ("part_type", 0.0, False),
             "recursive_limit": (
                 "positive_integer",
                 self.MIN_INTEGER_MUTATION_STD,
@@ -318,6 +326,29 @@ class ValueMutationMixin(MutationSettings):
             for value in normalized
         )
 
+    def _apply_part_type(self, node: NodeGene, random_source: random.Random) -> str:
+        """Make ``node``'s shape and size fit its (just changed) part type.
+
+        A new eye becomes a sphere of about the same volume; a former eye
+        becomes a random body shape of the same size. Returns a description.
+        """
+        if node.part == EYE_PART:
+            node.shape = EYE_SHAPE
+            node.size = self._eye_size(node.size)
+        else:
+            node.shape = random_source.choice(BODY_SHAPES)
+            self._repair_node_size_if_needed(node, "shape")
+        return f" (shape {node.shape!r}, size {node.size!r})"
+
+    @staticmethod
+    def _eye_size(size: Tuple[float, ...]) -> Tuple[float, float, float]:
+        """Sphere size (radius repeated) with the volume scale of ``size``."""
+        product = 1.0
+        for value in size:
+            product *= float(value)
+        radius = max(MIN_BODY_SIZE, min(product ** (1.0 / 3.0), MAX_BODY_SIZE))
+        return (radius, radius, radius)
+
     def _repair_connection_orientation_if_needed(
         self,
         owner: Any,
@@ -370,6 +401,9 @@ class ValueMutationMixin(MutationSettings):
                     if joint_type != value
                 ]
             )
+
+        if mutation_kind == "part_type":
+            return EYE_PART if value == BODY_PART else BODY_PART
 
         if mutation_kind == "body_shape":
             return random_source.choice(
