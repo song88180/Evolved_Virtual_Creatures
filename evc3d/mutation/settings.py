@@ -19,7 +19,10 @@ class MutationSettings:
     MIN_CONTROL_AMP_MUTATION_STD: ClassVar[float] = 0.01
     MIN_GLOBAL_CONTROL_FREQ_MUTATION_STD: ClassVar[float] = 0.01
     MIN_PHASE_MUTATION_STD: ClassVar[float] = 0.05
-    MIN_NEURAL_WEIGHT_MUTATION_STD: ClassVar[float] = 0.05
+    # Smallest neural weight mutation step. 1.0 gave the best results among 0.05,
+    # 0.2, 0.5 and 1.0 (walking, 10 seeds each): at 0.05 evolved weights stayed too
+    # small to move the creature. Initialization below stays at 0.05.
+    MIN_NEURAL_WEIGHT_MUTATION_STD: ClassVar[float] = 1.0
     NEURAL_INITIALIZATION_STD: ClassVar[float] = 0.05
     # Graph brain: weight mutation floor, chance a weight mutation negates it,
     # chance a re-pointed input becomes a constant, and the angular frequency
