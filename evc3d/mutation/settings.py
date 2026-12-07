@@ -30,6 +30,8 @@ class MutationSettings:
     MIN_BRAIN_WEIGHT_MUTATION_STD: ClassVar[float] = 0.05
     BRAIN_NEGATE_PROBABILITY: ClassVar[float] = 0.1
     BRAIN_CONSTANT_PROBABILITY: ClassVar[float] = 0.15
+    # Chance a re-pointed input reads an eye's light signal, when eyes exist.
+    BRAIN_EYE_SOURCE_PROBABILITY: ClassVar[float] = 0.3
     BRAIN_OSCILLATOR_FREQ_RANGE: ClassVar[Tuple[float, float]] = (2.0, 14.0)
     HARMONIC_CONTROL_FREQS: ClassVar[Tuple[float, ...]] = (
         0.5,

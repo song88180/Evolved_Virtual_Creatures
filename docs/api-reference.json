@@ -39,7 +39,7 @@
             "neural_b2": {"Type": "Tuple[float, ...]", "Default": "()", "Description": "Neural output-layer biases."},
             "neural_output_axes": {"Type": "Tuple[Tuple[float, float, float], ...]", "Default": "()", "Description": "Signed physical axis associated with each neural output row."},
             "orientation": {"Type": "Tuple[float, float, float]", "Default": "(0.0, 0.0, 0.0)", "Description": "Child body Euler orientation in degrees relative to the parent body. The rotated child local +X axis must point within 90 degrees of the selected parent face normal."},
-            "neural_eye_w1": {"Type": "Tuple[Tuple[float, ...], ...]", "Default": "()", "Description": "Neural mode: first-layer weights for the eyes' light signals, hidden_size rows of 3 columns per eye in build order. Missing columns read as zero, so an uncovered eye is ignored until mutation grows the weights."}
+            "neural_eye_w1": {"Type": "Tuple[Tuple[float, ...], ...]", "Default": "()", "Description": "Neural mode: first-layer weights for the eyes' light signals, hidden_size rows of 3 columns per eye, nearest eye first for each joint (control.NeuralRuntime). Missing columns read as zero, so an uncovered eye is ignored until mutation grows the weights."}
           },
           "Raises": ["ValueError"]
         },
@@ -48,7 +48,7 @@
           "parent_face": {"Type": "str", "Description": "Selected parent attachment face."},
           "surface_uv": {"Type": "Tuple[float, float]", "Description": "Normalized coordinates on the selected face."},
           "orientation": {"Type": "Tuple[float, float, float]", "Description": "Relative child body Euler orientation in degrees, validated against the parent attachment normal."},
-          "neural_eye_w1": {"Type": "Tuple[Tuple[float, ...], ...]", "Description": "Neural mode: first-layer weights for the eyes' light signals, hidden_size rows of 3 columns per eye in build order. Missing columns read as zero, so an uncovered eye is ignored until mutation grows the weights."},
+          "neural_eye_w1": {"Type": "Tuple[Tuple[float, ...], ...]", "Description": "Neural mode: first-layer weights for the eyes' light signals, hidden_size rows of 3 columns per eye, nearest eye first for each joint (control.NeuralRuntime). Missing columns read as zero, so an uncovered eye is ignored until mutation grows the weights."},
           "symmetry": {"Type": "Tuple[str, ...]", "Description": "Selected parent-local mirror planes."},
           "axis": {"Type": "Tuple[float, float, float]", "Description": "Joint or actuator axis for the connection."},
           "scale": {"Type": "float", "Description": "Hierarchy scaling factor applied as scale ** (order - 1)."},
@@ -1289,7 +1289,7 @@
         }
       },
       "NeuralRuntime": {
-        "Purpose": "Per-episode memory for neural controllers whose network uses prev_output, recurrent or smooth: each such joint's previous outputs and hidden activations. Create a new one for every episode (create_brain_runtime does); also holds the eye reader when the networks read eyes.",
+        "Purpose": "Per-episode memory for neural controllers whose network uses prev_output, recurrent or smooth: each such joint's previous outputs and hidden activations. Create a new one for every episode (create_brain_runtime does); also holds the eye reader when the networks read eyes. Each joint network reads the eyes nearest-first (by distance from the joint's body in the episode's starting pose, ties in build order), so mirrored limbs read their own side's eye first and a symmetric network can steer.",
         "Constructor": {
           "Signature": "NeuralRuntime(controllers: list[ActuatorController], eyes: \"'EyeReader | None'\" = None)",
           "Parameters": {
@@ -1301,7 +1301,38 @@
         "Attributes": {
           "states": {"Type": "dict[str, dict[str, np.ndarray]]", "Description": "Memory per joint name, holding the last output and hidden vectors."}
         },
-        "Methods": {}
+        "Methods": {
+          "eye_inputs_for": {
+            "Signature": "eye_inputs_for(model: mujoco.MjModel, data: mujoco.MjData, controller: ActuatorController, eye_inputs: np.ndarray) -> np.ndarray",
+            "Purpose": "Return eye_inputs reordered nearest-eye-first for the controller's joint; the order is fixed on the episode's first call.",
+            "Parameters": {
+              "model": {
+                "Type": "mujoco.MjModel",
+                "Default": "required",
+                "Description": "Compiled MuJoCo model."
+              },
+              "data": {
+                "Type": "mujoco.MjData",
+                "Default": "required",
+                "Description": "Current simulation state."
+              },
+              "controller": {
+                "Type": "ActuatorController",
+                "Default": "required",
+                "Description": "The joint's controller."
+              },
+              "eye_inputs": {
+                "Type": "np.ndarray",
+                "Default": "required",
+                "Description": "EyeReader.read() values in build order."
+              }
+            },
+            "Returns": {
+              "Type": "np.ndarray",
+              "Description": "The same signals, nearest eye first."
+            }
+          }
+        }
       },
       "BrainRuntime": {
         "Purpose": "Runs a compiled graph brain each control step: reads sensors, runs two brain steps (so signals cross several neurons with less delay), then writes effector controls scaled to each motor's ctrlrange. Holds all neuron state, so create a new one per episode.",
@@ -2826,7 +2857,7 @@
   },
   "evc3d.evolution_tasks.swimming_target": {
     "Overview": {
-      "Purpose": "Task module for `swimming_target`: swim to a light source placed at a random 3D position and stay there. Each genotype is scored on target_episodes targets in opposite pairs +r*v / -r*v around the starting center of mass (so a creature that ignores its eyes closes at most 0 on average), and the results are averaged. Fitness is closure_weight * mean_target_closure / max target distance minus control-energy, angular-speed and volume penalties (no per-body penalty and a lighter energy weight than other swimming tasks), where per step the creature has closed d0 - max(d, reach_radius) meters. Exports its config and result dataclasses, `target_offsets`, `place_light_source` (the environment's initialization callback), `fitness_callback`, `TASK_ENVIRONMENT`, and `TASK_DEFINITION`.",
+      "Purpose": "Task module for `swimming_target`: swim to a light source placed at a random 3D position and stay there. Each genotype is scored on target_episodes targets in opposite pairs +r*v / -r*v around the starting center of mass (so a creature that ignores its eyes closes at most 0 on average), and the results are averaged. Fitness is closure_weight * mean_target_closure / max target distance minus control-energy, angular-speed and volume penalties (no per-body penalty and a lighter energy weight than other swimming tasks) and a stillness penalty for ending an episode within min_travel_distance of the start, where per step the creature has closed d0 - max(d, reach_radius) meters. Exports its config and result dataclasses, `target_offsets`, `stillness_penalty`, `place_light_source` (the environment's initialization callback), `fitness_callback`, `TASK_ENVIRONMENT`, and `TASK_DEFINITION`.",
       "Main_Use_Cases": [],
       "Related_Modules": [
         "evc3d.evolution_tasks",
@@ -2838,7 +2869,7 @@
       "SwimmingTargetEvaluationConfig": {
         "Purpose": "Frozen dataclass of simulation settings, target layout, and fitness weights for swimming_target.",
         "Constructor": {
-          "Signature": "SwimmingTargetEvaluationConfig(settle_seconds: float = 0.0, max_creature_height: float = 0.0, min_center_height_fraction: float = 0.0, initial_floor_contact_policy: str = 'allow', episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.0, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
+          "Signature": "SwimmingTargetEvaluationConfig(settle_seconds: float = 0.0, max_creature_height: float = 0.0, min_center_height_fraction: float = 0.0, initial_floor_contact_policy: str = 'allow', episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.0, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, min_travel_distance: float = 0.2, still_weight: float = 0.05, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
           "Parameters": {
             "settle_seconds": {
               "Type": "float",
@@ -2950,6 +2981,16 @@
               "Default": "0.01",
               "Description": "Mean angular-speed penalty weight."
             },
+            "min_travel_distance": {
+              "Type": "float",
+              "Default": "0.2",
+              "Description": "Distance in meters from the start below which an episode pays the stillness penalty (0 disables it)."
+            },
+            "still_weight": {
+              "Type": "float",
+              "Default": "0.05",
+              "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
+            },
             "target_episodes": {
               "Type": "int",
               "Default": "6",
@@ -2990,6 +3031,14 @@
           "angular_speed_weight": {
             "Type": "float",
             "Description": "Mean angular-speed penalty weight."
+          },
+          "min_travel_distance": {
+            "Type": "float",
+            "Description": "Distance in meters from the start below which an episode pays the stillness penalty (0 disables it)."
+          },
+          "still_weight": {
+            "Type": "float",
+            "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
           },
           "target_episodes": {
             "Type": "int",
@@ -3066,6 +3115,27 @@
         "Returns": {
           "Type": "str | None",
           "Description": "A failure reason when the model has no light source, else None."
+        },
+        "Raises": []
+      },
+      "stillness_penalty": {
+        "Signature": "stillness_penalty(config: SwimmingTargetEvaluationConfig, travel: float) -> float",
+        "Purpose": "still_weight * max(0, 1 - travel / min_travel_distance): the penalty for an episode that ends travel meters from its start (0 when min_travel_distance is 0).",
+        "Parameters": {
+          "config": {
+            "Type": "SwimmingTargetEvaluationConfig",
+            "Default": "required",
+            "Description": "Task config."
+          },
+          "travel": {
+            "Type": "float",
+            "Default": "required",
+            "Description": "Distance of the final center of mass from the start (origin_distance)."
+          }
+        },
+        "Returns": {
+          "Type": "float",
+          "Description": "The penalty, from 0 to still_weight."
         },
         "Raises": []
       }

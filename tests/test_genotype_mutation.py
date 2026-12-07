@@ -1479,3 +1479,17 @@ def test_every_part_can_read_every_eye():
         source for source in plain._source_candidates(("node", "leg"))
         if "light" in source
     ]
+
+
+def test_rewired_brain_inputs_favour_eye_signals_when_there_are_eyes():
+    from evc3d.genotype_io import load_genotype_from_json
+    from evc3d.light import LIGHT_CHANNELS
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_graph.json")
+    rng = random.Random(0)
+    picks = [genotype._random_source(("node", "leg"), rng, True) for _ in range(2000)]
+    eye_fraction = sum(
+        1 for pick in picks if pick and pick.rsplit(":", 1)[-1] in LIGHT_CHANNELS
+    ) / len(picks)
+    assert eye_fraction > genotype.BRAIN_EYE_SOURCE_PROBABILITY
+    assert any(pick is None for pick in picks)  # constants are still possible

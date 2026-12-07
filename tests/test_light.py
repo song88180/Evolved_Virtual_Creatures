@@ -300,3 +300,51 @@ def test_eye_weights_for_missing_eyes_are_ignored():
         apply_controller(model, data, builder.actuator_controllers, runtime)
         outputs.append(float(data.ctrl[0]))
     assert outputs[0] == pytest.approx(outputs[1])
+
+
+def _mirrored_fins_genotype():
+    """Mirrored eyes (+x face) and mirrored fins (-x face), both off-centre in y.
+
+    Each fin's network turns its first eye's azimuth into its command.
+    """
+    genotype = _eyed_genotype(symmetry=("xz",), surface_uv=(0.6, 0.0))
+    genotype.control_mode = "neural"
+    genotype.nodes["fin"] = tree_node("fin", (0.1, 0.02, 0.05), joint_type="hinge").gene
+    genotype.connections["fin_connection"] = ConnectionGene(
+        name="fin_connection",
+        child="fin",
+        axis=(0.0, 0.0, 1.0),
+        parent_face="-x",
+        surface_uv=(0.6, 0.0),
+        symmetry=("xz",),
+        orientation=(0.0, 0.0, 180.0),
+    )
+    genotype.nodes["root"].child_connections.append("fin_connection")
+    hidden = genotype.neural_hidden_size
+    for connection in genotype.connections.values():
+        connection.neural_output_axes = (connection.axis,)
+    fin = genotype.connections["fin_connection"]
+    fin.neural_w1 = tuple((0.0,) * 13 for _ in range(hidden))
+    fin.neural_b1 = (0.0,) * hidden
+    fin.neural_w2 = ((1.0,) + (0.0,) * (hidden - 1),)
+    fin.neural_b2 = (0.0,)
+    fin.neural_eye_w1 = tuple(
+        (0.0, 2.0, 0.0) if row == 0 else (0.0, 0.0, 0.0) for row in range(hidden)
+    )
+    return genotype
+
+
+def test_each_joint_reads_the_nearest_eye_first_so_mirrored_fins_steer():
+    builder, model, data = _build(_mirrored_fins_genotype())
+    commands = {}
+    for side in (1.0, -1.0):
+        _move_light(model, data, (0.0, 2.0 * side, 0.6))
+        runtime = create_brain_runtime(
+            model, None, 1, builder.actuator_controllers, builder.eyes
+        )
+        apply_controller(model, data, builder.actuator_controllers, runtime)
+        commands[side] = (float(data.ctrl[0]), float(data.ctrl[1]))
+    # A light on one side drives the two fins differently...
+    assert commands[1.0][0] != pytest.approx(commands[1.0][1])
+    # ...and the mirrored light swaps them: the response is mirror-symmetric.
+    assert commands[-1.0] == pytest.approx(commands[1.0][::-1])

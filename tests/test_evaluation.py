@@ -2045,3 +2045,38 @@ def test_one_eyed_genotype_runs_on_both_swimming_tasks():
     for task in ("swimming_target", "swimming_away"):
         result = evaluate_task(genotype, task_definition(task))
         assert not result.build_failed and not result.disqualified
+
+
+def test_target_task_penalizes_creatures_that_stay_put():
+    from evc3d.evolution_tasks.swimming_target import fitness_callback, stillness_penalty
+
+    config = SwimmingTargetEvaluationConfig()
+    assert stillness_penalty(config, 0.0) == pytest.approx(config.still_weight)
+    assert stillness_penalty(config, config.min_travel_distance / 2) == pytest.approx(
+        config.still_weight / 2
+    )
+    assert stillness_penalty(config, config.min_travel_distance) == 0.0
+    assert stillness_penalty(replace(config, still_weight=0.0), 0.0) == 0.0
+    assert stillness_penalty(replace(config, min_travel_distance=0.0), 0.0) == 0.0
+
+    metrics = {
+        name: 0.0 for name in (
+            "origin_distance", "average_origin_speed", "forward_distance",
+            "average_forward_speed", "sideways_drift_speed", "control_energy",
+            "mean_angular_speed", "simulated_seconds", "total_volume",
+            "vertical_drift_speed", "initial_target_distance", "final_target_distance",
+            "min_target_distance", "mean_target_closure", "time_within_reach_fraction",
+            "target_reached_fraction",
+        )
+    }
+    metrics.update(actuator_count=0, body_count=1)
+    still = fitness_callback(config, metrics, None)
+    assert still.fitness == pytest.approx(-config.still_weight)
+    assert still.stillness_penalty == pytest.approx(config.still_weight)
+    moved = fitness_callback(config, dict(metrics, origin_distance=1.0), None)
+    assert moved.fitness == pytest.approx(0.0) and moved.stillness_penalty == 0.0
+
+
+def test_target_task_rejects_negative_stillness_settings():
+    with pytest.raises(ValueError, match="still_weight"):
+        SwimmingTargetEvaluationConfig(still_weight=-1.0)

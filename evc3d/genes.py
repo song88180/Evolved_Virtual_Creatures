@@ -170,9 +170,10 @@ class ConnectionGene:
     neural_output_axes: Tuple[Tuple[float, float, float], ...] = ()
     orientation: Tuple[float, float, float] = IDENTITY_ORIENTATION
     # Neural mode only: first-layer weights for the eyes' light signals,
-    # hidden_size rows of 3 columns per eye in build order (see
-    # evc3d.light.LIGHT_SIGNALS_PER_EYE). Missing columns read as zero, so
-    # an eye the weights do not cover yet is ignored until mutation grows them.
+    # hidden_size rows of 3 columns per eye (evc3d.light), nearest eye first
+    # for each joint (see control.NeuralRuntime). Missing columns read as
+    # zero, so an eye the weights do not cover yet is ignored until mutation
+    # grows them.
     neural_eye_w1: Tuple[Tuple[float, ...], ...] = ()
 
     def __post_init__(self):

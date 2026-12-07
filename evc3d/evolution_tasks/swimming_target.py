@@ -11,10 +11,13 @@ random distance from ``target_distance_range``, drawn per pair from
 Per step the creature closes ``d0 - max(d(t), reach_radius)`` meters, where
 ``d0`` is the starting distance. The fitness is the time average of that,
 divided by the largest target distance, minus penalties for control energy,
-angular speed and volume (lighter than other swimming tasks; see the config).
-Arriving early and staying at the target score best, and the episode never
-ends early. Because ``|p - r*v| + |p + r*v| >= 2r`` for any position ``p``, a
-creature that ignores its eyes scores at most 0 on each pair, at every step.
+angular speed and volume (lighter than other swimming tasks; see the config),
+and minus a stillness penalty for ending an episode less than
+``min_travel_distance`` from where it started. Arriving early and staying at
+the target score best, and the episode never ends early. Because
+``|p - r*v| + |p + r*v| >= 2r`` for any position ``p``, a creature that ignores
+its eyes closes at most 0 on each pair, at every step, so only a creature that
+uses its eyes can score above 0.
 """
 
 from __future__ import annotations
@@ -51,6 +54,14 @@ class SwimmingTargetEvaluationConfig(EvaluationConfig):
     closure_weight: float = 1.0
     energy_weight: float = 1e-7
     angular_speed_weight: float = 0.01
+    # Standing still would still tie the best a blind creature can do (0), and
+    # a creature whose motors mutate away can never come back. So an episode
+    # that ends within min_travel_distance of its start costs up to
+    # still_weight, scaled by how far short it fell. Gentle blind movement
+    # costs far less than that, so evolution keeps moving creatures, whose
+    # light-dependent variations it can then select. 0 disables it.
+    min_travel_distance: float = 0.2
+    still_weight: float = 0.05
     target_episodes: int = DEFAULT_TARGET_EPISODES
     target_distance_range: Sequence[float] = DEFAULT_TARGET_DISTANCE_RANGE
     target_seed: int = 0
@@ -85,6 +96,8 @@ class SwimmingTargetEvaluationConfig(EvaluationConfig):
             )
         if not 0 <= self.target_index < self.target_episodes:
             raise ValueError("target_index must be between 0 and target_episodes - 1")
+        if self.min_travel_distance < 0.0 or self.still_weight < 0.0:
+            raise ValueError("min_travel_distance and still_weight must be non-negative")
 
 
 @dataclass(frozen=True)
@@ -98,6 +111,7 @@ class SwimmingTargetEvaluationResult(EvaluationResult):
     mean_target_closure: float
     time_within_reach_fraction: float
     target_reached_fraction: float
+    stillness_penalty: float
     build_failed: bool = False
     disqualified: bool = False
     failure_reason: str | None = None
@@ -152,7 +166,15 @@ TASK_ENVIRONMENT = EnvironmentFamily(
 )
 
 
+def stillness_penalty(config: SwimmingTargetEvaluationConfig, travel: float) -> float:
+    """Penalty for ending ``travel`` meters from the start (0 from min_travel_distance on)."""
+    if config.min_travel_distance <= 0.0:
+        return 0.0
+    return config.still_weight * max(0.0, 1.0 - travel / config.min_travel_distance)
+
+
 def fitness_callback(config, metrics: dict, _passive_metrics: dict | None):
+    still = stillness_penalty(config, metrics["origin_distance"])
     fitness = (
         config.closure_weight
         * metrics["mean_target_closure"]
@@ -162,8 +184,11 @@ def fitness_callback(config, metrics: dict, _passive_metrics: dict | None):
         - config.body_count_weight * metrics["body_count"]
         - config.volume_weight
         * excess_volume(metrics["total_volume"], config.volume_penalty_cutoff)
+        - still
     )
-    return make_result(SwimmingTargetEvaluationResult, fitness, metrics)
+    return make_result(
+        SwimmingTargetEvaluationResult, fitness, dict(metrics, stillness_penalty=still)
+    )
 
 
 TARGET_RESULT_FIELDS = (
@@ -174,6 +199,7 @@ TARGET_RESULT_FIELDS = (
     ResultField("Mean target closure", "mean_target_closure"),
     ResultField("Time within reach", "time_within_reach_fraction", ".3f"),
     ResultField("Targets reached", "target_reached_fraction", ".3f"),
+    ResultField("Stillness penalty", "stillness_penalty"),
 )
 
 

@@ -193,7 +193,8 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                 penalize height loss and early ground contact, and give a bonus for avoiding ground contact.
                 <code>swimming_target</code> puts a light source at a random 3D position: the creature must
                 sense it with eye parts, swim to it, and stay there (each genotype is scored on several targets in
-                opposite pairs, so a creature that ignores its eyes cannot score above zero). All tasks
+                opposite pairs, so a creature that ignores its eyes cannot score above zero; a creature that
+                barely moves pays a stillness penalty). All tasks
                 apply task-specific physics and penalties for inefficient or unstable movement. Optional
                 self-collision includes non-parent body pairs while MuJoCo filters
                 direct parent-child pairs. <code>--disallow-collision</code> enables

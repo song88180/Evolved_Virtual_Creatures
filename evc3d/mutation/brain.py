@@ -299,9 +299,18 @@ class BrainMutationMixin(MutationSettings):
         random_source: random.Random,
         allow_constant: bool,
     ) -> Optional[str]:
+        candidates = self._source_candidates(context)
+        # Eye signals are a few of many candidates, so uniform choice rarely
+        # wires an eye to anything; favour them when the creature has eyes.
+        # (Without eyes no extra random draw is made.)
+        eye_sources = [
+            candidate for candidate in candidates
+            if candidate.rsplit(":", 1)[-1] in LIGHT_CHANNELS
+        ]
+        if eye_sources and random_source.random() < self.BRAIN_EYE_SOURCE_PROBABILITY:
+            return random_source.choice(eye_sources)
         if allow_constant and random_source.random() < self.BRAIN_CONSTANT_PROBABILITY:
             return None
-        candidates = self._source_candidates(context)
         if not candidates:
             return None
         return random_source.choice(candidates)

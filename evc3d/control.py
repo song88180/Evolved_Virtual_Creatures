@@ -128,6 +128,11 @@ class NeuralRuntime:
     Holds each such joint's previous output and previous hidden activations
     (for the ``prev_output``, ``recurrent`` and ``smooth`` features), and the
     eye reader when the creature has eyes. Create a new one for every episode.
+
+    Each joint network reads the eyes nearest-first: ordered by distance from
+    the joint's body to each eye in the episode's starting pose (ties in build
+    order). Mirrored limbs then read their own side's eye first, so a
+    symmetric network can steer toward a light off to one side.
     """
 
     def __init__(
@@ -141,6 +146,36 @@ class NeuralRuntime:
             if controller.control_mode == "neural" and controller.neural_spec.stateful
         }
         self.eyes = eyes
+        self._eye_orders: dict[str, np.ndarray] = {}
+
+    def eye_inputs_for(
+        self,
+        model: mujoco.MjModel,
+        data: mujoco.MjData,
+        controller: ActuatorController,
+        eye_inputs: np.ndarray,
+    ) -> np.ndarray:
+        """``eye_inputs`` reordered nearest-eye-first for ``controller``'s joint.
+
+        The order is fixed on the first call of the episode, from that pose.
+        """
+        order = self._eye_orders.get(controller.joint_name)
+        if order is None:
+            joint_id = mujoco.mj_name2id(
+                model, mujoco.mjtObj.mjOBJ_JOINT, controller.joint_name
+            )
+            body = data.xpos[int(model.jnt_bodyid[joint_id])]
+            distances = [
+                round(float(np.linalg.norm(data.xpos[eye_body] - body)), 9)
+                for eye_body, _ in self.eyes.eyes
+            ]
+            ranked = sorted(range(len(distances)), key=lambda i: (distances[i], i))
+            order = np.array(
+                [LIGHT_SIGNALS_PER_EYE * i + k for i in ranked for k in range(LIGHT_SIGNALS_PER_EYE)],
+                dtype=int,
+            )
+            self._eye_orders[controller.joint_name] = order
+        return eye_inputs[order]
 
 
 def _fresh_neural_state(controller: ActuatorController) -> dict[str, np.ndarray]:
@@ -173,6 +208,8 @@ def _apply_neural_controller(
         + np.asarray(controller.neural_b1, dtype=float)
     )
     if controller.neural_eye_w1 and eye_inputs is not None and eye_inputs.size:
+        if runtime is not None and runtime.eyes is not None:
+            eye_inputs = runtime.eye_inputs_for(model, data, controller, eye_inputs)
         # Weights may cover fewer or more eyes than the body has: missing
         # columns read as zero and extra columns are ignored.
         eye_weights = np.asarray(controller.neural_eye_w1, dtype=float)
