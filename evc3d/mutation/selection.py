@@ -204,18 +204,14 @@ class MutationSelectionMixin(MutationSettings):
                         continue
                     if field_name == "joint_type" and node.joint_type == "free":
                         continue
-                    if node.part == EYE_PART and field_name == "shape":
-                        continue  # an eye is always a sphere
-                    if node.part == EYE_PART and field_name == "size":
-                        # A sphere's one size (its radius) is size[0].
-                        mutable_parameters.append(("node", node_name, "size", 0))
-                        continue
+                    if node.part == EYE_PART and field_name in ("shape", "size", "joint_type"):
+                        continue  # an eye is a rigidly attached sphere of radius EYE_RADIUS
                     self._add_mutable_parameter_paths(
                         mutable_parameters,
                         owner=node,
                         base_path=("node", node_name, field_name),
                     )
-                if allow_eye_mutation:
+                if allow_eye_mutation and self._can_change_part(node_name):
                     mutable_parameters.append(("node", node_name, "part"))
 
             for connection_name in node.child_connections:

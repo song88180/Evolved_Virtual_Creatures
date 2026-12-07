@@ -570,9 +570,13 @@ class PhenotypeBuilder:
 
             connection_key = connection_name
             connection_order = connection_orders.get(connection_key, 0) + 1
-            child_size = tuple(
-                dimension * conn.scale ** (connection_order - 1)
-                for dimension in child_node.size
+            child_size = (
+                child_node.size  # eyes keep their fixed size
+                if child_node.part == EYE_PART
+                else tuple(
+                    dimension * conn.scale ** (connection_order - 1)
+                    for dimension in child_node.size
+                )
             )
             child_connection_orders = dict(connection_orders)
             child_connection_orders[connection_key] = connection_order

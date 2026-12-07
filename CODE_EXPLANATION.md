@@ -81,7 +81,7 @@ A `NodeGene` describes one reusable body-part type. It includes:
 - `recursive_limit`: how many times this node type can appear along one recursive path.
 - `child_connections`: ordered names resolved through `Genotype.connections`.
 - `orientation`: Euler orientation in degrees. Only the root node's orientation is used as the generated root body's world-relative initial orientation.
-- `part`: `"body"` (default) or `"eye"`. Eyes sense light. For now an eye must have shape `"sphere"` (a shape only eyes may use), and its one size, the radius, is `size[0]`.
+- `part`: `"body"` (default) or `"eye"`. Eyes sense light. For now an eye must have shape `"sphere"` (a shape only eyes may use), and every eye has the fixed radius `EYE_RADIUS` (0.01 m): its size is set to that whatever the gene says, never mutates, and is not scaled by a connection's `scale`. An eye also attaches rigidly (`joint_type` `"fixed"`, which never mutates), is a leaf (no child connections), and the root is never an eye: a 2 g sphere with its own joint gets huge drag accelerations and makes the simulation numerically unstable. Mutation respects this: only a leaf that is not the root can become an eye, and eyes are never chosen as the origin of a new connection.
 
 Different nodes may reference the same connection name, intentionally sharing one mutable connection gene. A node may not repeat a name in its own list.
 

@@ -22,6 +22,8 @@ BODY_PART = "body"
 EYE_PART = "eye"
 PART_TYPES = (BODY_PART, EYE_PART)
 EYE_SHAPE = "sphere"
+# Every eye is a sphere of this fixed radius in meters; its size never mutates.
+EYE_RADIUS = 0.01
 ALL_SHAPES = (*BODY_SHAPES, EYE_SHAPE)
 MIN_BODY_SIZE = 0.01
 MAX_BODY_SIZE = 1.0
@@ -76,8 +78,8 @@ def normalize_size(
         radius = min(normalized[1], normalized[2])
         normalized = (normalized[0], radius, radius)
     elif shape == EYE_SHAPE:
-        # A sphere has one size: its radius, stored in size[0].
-        normalized = (normalized[0],) * 3
+        # Eyes have one fixed size (EYE_RADIUS), whatever size was given.
+        normalized = (EYE_RADIUS,) * 3
     return normalized
 
 
@@ -243,7 +245,10 @@ class NodeGene:
     shape: str = "box"
     # Graph control mode only: this part's local neurons and joint effectors.
     brain: BrainGene = field(default_factory=BrainGene)
-    # "body" or "eye". Eyes sense light and must be spheres (EYE_SHAPE).
+    # "body" or "eye". Eyes sense light, must be spheres (EYE_SHAPE), always
+    # have radius EYE_RADIUS, attach rigidly (joint_type "fixed"), and are
+    # leaves (no child connections). A 0.01 m eye with its own joint gets huge
+    # drag accelerations and makes the simulation numerically unstable.
     part: str = BODY_PART
 
     def __post_init__(self):
@@ -265,6 +270,12 @@ class NodeGene:
                 f"An eye part must have shape {EYE_SHAPE!r}, and only eyes may; "
                 f"got part {self.part!r} with shape {self.shape!r}"
             )
+        if self.part == EYE_PART and self.joint_type != "fixed":
+            raise ValueError(
+                f"An eye must attach with joint_type 'fixed', not {self.joint_type!r}"
+            )
+        if self.part == EYE_PART and self.child_connections:
+            raise ValueError("An eye cannot have child connections")
         self.size = normalize_size(self.size, self.shape)
         self.orientation = normalize_orientation(self.orientation)
         if self.joint_type not in JOINT_TYPES:

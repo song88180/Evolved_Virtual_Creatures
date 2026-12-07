@@ -91,7 +91,7 @@
             "orientation": {"Type": "Tuple[float, float, float]", "Default": "(0.0, 0.0, 0.0)", "Description": "Euler orientation in degrees. Only the root node orientation is used as the root body world-relative orientation."},
             "shape": {"Type": "str", "Default": "\"box\"", "Description": "Body geometry shape: \"box\", \"ellipsoid\", \"capsule\", or \"cylinder\"."},
             "brain": {"Type": "BrainGene", "Default": "field(default_factory=...)", "Description": "Graph control mode only: this part's local neurons and joint effectors (a dict is accepted and converted)."},
-            "part": {"Type": "str", "Default": "'body'", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may."}
+            "part": {"Type": "str", "Default": "'body'", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may. Every eye has the fixed radius EYE_RADIUS (0.01 m), is attached with joint_type fixed, and is a leaf (no child connections); its size and joint never mutate, and its size is not scaled by connection scale. The root cannot be an eye (Genotype raises ValueError)."}
           },
           "Raises": []
         },
@@ -104,7 +104,7 @@
           "child_connections": {"Type": "List[str]", "Description": "Outgoing connection-gene names."},
           "orientation": {"Type": "Tuple[float, float, float]", "Description": "Euler orientation in degrees; used for the generated root body when this node is the genotype root."},
           "brain": {"Type": "BrainGene", "Description": "Graph-mode neurons and effectors of this part."},
-          "part": {"Type": "str", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may."}
+          "part": {"Type": "str", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may. Every eye has the fixed radius EYE_RADIUS (0.01 m), is attached with joint_type fixed, and is a leaf (no child connections); its size and joint never mutate, and its size is not scaled by connection scale. The root cannot be an eye (Genotype raises ValueError)."}
         },
         "Methods": {},
         "Example": "node = NodeGene(name=\"body\", size=(0.15, 0.08, 0.06), joint_type=\"free\", orientation=(0.0, 0.0, 15.0), shape=\"ellipsoid\")"

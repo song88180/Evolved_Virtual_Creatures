@@ -10,6 +10,7 @@ from ..genes import (
     BODY_PART,
     BODY_SHAPES,
     EYE_PART,
+    EYE_RADIUS,
     EYE_SHAPE,
     MAX_BODY_SIZE,
     MIN_BODY_SIZE,
@@ -141,6 +142,8 @@ class ValueMutationMixin(MutationSettings):
                 mutation_kind,
                 min_mutation_std,
             )
+            if field_name == "part" and not self._can_change_part(owner.name):
+                return f"{target}.part: unchanged; only a leaf that is not the root can become an eye"
             setattr(owner, field_name, mutated_value)
             if field_name == "part":
                 return f"{target}.part: {value!r} -> {mutated_value!r}" + (
@@ -329,25 +332,34 @@ class ValueMutationMixin(MutationSettings):
     def _apply_part_type(self, node: NodeGene, random_source: random.Random) -> str:
         """Make ``node``'s shape and size fit its (just changed) part type.
 
-        A new eye becomes a sphere of about the same volume; a former eye
+        A new eye becomes a sphere of the fixed eye radius; a former eye
         becomes a random body shape of the same size. Returns a description.
         """
         if node.part == EYE_PART:
             node.shape = EYE_SHAPE
             node.size = self._eye_size(node.size)
+            if node.joint_type != "fixed":
+                node.joint_type = "fixed"
+                self._reset_incoming_neural_parameters(node.name, random_source)
         else:
             node.shape = random_source.choice(BODY_SHAPES)
             self._repair_node_size_if_needed(node, "shape")
         return f" (shape {node.shape!r}, size {node.size!r})"
 
+    def _can_change_part(self, node_name: str) -> bool:
+        """An eye can always become a body; a body becomes an eye only if it
+        is a leaf and not the root (eyes are leaves, the root is never one)."""
+        node = self.nodes.get(node_name)
+        if node is None:
+            return False
+        if node.part == EYE_PART:
+            return True
+        return node_name != self.root and not node.child_connections
+
     @staticmethod
-    def _eye_size(size: Tuple[float, ...]) -> Tuple[float, float, float]:
-        """Sphere size (radius repeated) with the volume scale of ``size``."""
-        product = 1.0
-        for value in size:
-            product *= float(value)
-        radius = max(MIN_BODY_SIZE, min(product ** (1.0 / 3.0), MAX_BODY_SIZE))
-        return (radius, radius, radius)
+    def _eye_size(_size: Tuple[float, ...]) -> Tuple[float, float, float]:
+        """The size of every eye: the fixed radius ``EYE_RADIUS``, repeated."""
+        return (EYE_RADIUS,) * 3
 
     def _repair_connection_orientation_if_needed(
         self,

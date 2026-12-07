@@ -142,7 +142,7 @@ def test_eyes_build_as_sphere_geoms_and_are_recorded_in_build_order():
         body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, eye.body_name)
         geom = int(model.body_geomadr[body])
         assert model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_SPHERE
-        assert model.geom_size[geom, 0] == pytest.approx(0.05)
+        assert model.geom_size[geom, 0] == pytest.approx(0.01)  # EYE_RADIUS
 
 
 def test_light_source_site_exists_only_in_light_source_environments():
@@ -348,3 +348,19 @@ def test_each_joint_reads_the_nearest_eye_first_so_mirrored_fins_steer():
     assert commands[1.0][0] != pytest.approx(commands[1.0][1])
     # ...and the mirrored light swaps them: the response is mirror-symmetric.
     assert commands[-1.0] == pytest.approx(commands[1.0][::-1])
+
+
+def test_eyes_keep_the_fixed_radius_when_a_connection_scales_its_children():
+    genotype = _eyed_genotype()
+    genotype.nodes["root"].recursive_limit = 3
+    eye_connection = genotype.connections[genotype.nodes["root"].child_connections[0]]
+    eye_connection.scale = 2.0
+    # A second connection to the eye from the eye itself: orders 1, 2, 3 would
+    # scale an ordinary part by 1, 2 and 4.
+    genotype.nodes["eye"].recursive_limit = 3
+    genotype.nodes["eye"].child_connections.append(eye_connection.name)
+    builder, model, _ = _build(genotype)
+    assert len(builder.eyes) == 3
+    for eye in builder.eyes:
+        body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, eye.body_name)
+        assert model.geom_size[int(model.body_geomadr[body]), 0] == pytest.approx(0.01)

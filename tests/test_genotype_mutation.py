@@ -1346,35 +1346,63 @@ def test_part_type_mutates_only_when_eye_mutation_is_allowed():
     off = genotype._collect_mutable_parameters()
     on = genotype._collect_mutable_parameters(allow_eye_mutation=True)
     assert not [path for path in off if path[-1:] == ("part",)]
+    # Only leaves that are not the root may become eyes.
+    leaves = [
+        name for name, node in genotype.nodes.items()
+        if name != genotype.root and not node.child_connections
+    ]
+    assert leaves
     assert [path for path in on if path[-1:] == ("part",)] == [
-        ("node", name, "part") for name in genotype.nodes
+        ("node", name, "part") for name in leaves
     ]
 
 
-def test_eye_shape_never_mutates_and_its_size_mutates_as_one_radius():
+def test_eye_shape_and_size_never_mutate():
+    from evc3d.genes import EYE_RADIUS
     from evc3d.genotype_io import load_genotype_from_json
 
     genotype = load_genotype_from_json("examples/swimmer_eye_graph.json")
-    paths = genotype._collect_mutable_parameters()
-    assert ("node", "eye", "shape") not in paths
-    assert [path for path in paths if path[:3] == ("node", "eye", "size")] == [
-        ("node", "eye", "size", 0)
-    ]
-    genotype._mutate_parameter_path(("node", "eye", "size", 0), random.Random(1))
-    radius = genotype.nodes["eye"].size[0]
-    assert genotype.nodes["eye"].size == (radius, radius, radius)
+    for allow_eye_mutation in (False, True):
+        paths = genotype._collect_mutable_parameters(
+            allow_eye_mutation=allow_eye_mutation
+        )
+        assert not [path for path in paths if path[:3] in (
+            ("node", "eye", "shape"), ("node", "eye", "size"),
+        )]
+    assert genotype.nodes["eye"].size == (EYE_RADIUS,) * 3
+
+
+@pytest.mark.parametrize("control_mode", ("graph", "neural"))
+def test_every_eye_keeps_the_fixed_radius_through_long_mutation(control_mode):
+    from evc3d.genes import EYE_RADIUS
+    from evc3d.genotype_io import load_genotype_from_json
+
+    for seed in range(3):
+        genotype = _quiet_mutations(
+            load_genotype_from_json(f"examples/swimmer_eye_{control_mode}.json"),
+            60, seed=seed, allow_eye_mutation=True,
+        )
+        eyes = [
+            node for node in (*genotype.nodes.values(), *genotype.archived_nodes.values())
+            if node.part == "eye"
+        ]
+        assert eyes
+        assert all(node.size == (EYE_RADIUS,) * 3 for node in eyes)
 
 
 def test_part_mutation_turns_a_body_into_a_sphere_eye_and_back():
     from evc3d.genotype_io import load_genotype_from_json
 
     genotype = load_genotype_from_json("examples/example_genotype.json")
-    name = next(name for name in genotype.nodes if name != genotype.root)
+    name = next(
+        name for name, node in genotype.nodes.items()
+        if name != genotype.root and not node.child_connections
+    )
     rng = random.Random(3)
     genotype._mutate_parameter_path(("node", name, "part"), rng)
     node = genotype.nodes[name]
-    assert (node.part, node.shape) == ("eye", "sphere")
-    assert node.size[0] == node.size[1] == node.size[2]
+    assert (node.part, node.shape, node.joint_type) == ("eye", "sphere", "fixed")
+    assert node.size == (0.01, 0.01, 0.01)
     genotype._mutate_parameter_path(("node", name, "part"), rng)
     assert node.part == "body" and node.shape in ("box", "ellipsoid", "capsule", "cylinder")
     _reloaded(genotype)
@@ -1493,3 +1521,32 @@ def test_rewired_brain_inputs_favour_eye_signals_when_there_are_eyes():
     ) / len(picks)
     assert eye_fraction > genotype.BRAIN_EYE_SOURCE_PROBABILITY
     assert any(pick is None for pick in picks)  # constants are still possible
+
+
+def test_parts_with_children_and_the_root_never_become_eyes():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/example_genotype.json")
+    parent = next(
+        name for name, node in genotype.nodes.items()
+        if name != genotype.root and node.child_connections
+    )
+    for name in (genotype.root, parent):
+        description = genotype._mutate_parameter_path(("node", name, "part"), random.Random(0))
+        assert "unchanged" in description
+        assert genotype.nodes[name].part == "body"
+
+
+@pytest.mark.parametrize("control_mode", ("graph", "neural"))
+def test_evolved_eyes_stay_rigid_leaves(control_mode):
+    from evc3d.genotype_io import load_genotype_from_json
+
+    for seed in range(4):
+        genotype = _reloaded(_quiet_mutations(
+            load_genotype_from_json(f"examples/example_genotype_{control_mode}.json"),
+            60, seed=seed, allow_eye_mutation=True,
+        ))
+        assert genotype.nodes[genotype.root].part == "body"
+        for node in genotype.nodes.values():
+            if node.part == "eye":
+                assert node.joint_type == "fixed" and not node.child_connections

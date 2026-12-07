@@ -10,6 +10,7 @@ from ..controller_spec import NEURAL_INPUT_DIMS
 from ..genes import (
     BODY_SHAPES,
     EYE_PART,
+    EYE_RADIUS,
     EYE_SHAPE,
     MAX_BODY_SIZE,
     MIN_BODY_SIZE,
@@ -36,6 +37,7 @@ class TopologyMutationMixin(MutationSettings):
             node_name
             for node_name in self.nodes
             if node_name != old_origin
+            and self.nodes[node_name].part != EYE_PART  # eyes are leaves
             and (not connection.terminal_only or node_name != connection.child)
             and connection.name not in self.nodes[node_name].child_connections
         ]
@@ -169,6 +171,8 @@ class TopologyMutationMixin(MutationSettings):
         candidates = []
         for connection in self._connection_coding_pool():
             for origin in self.nodes.values():
+                if origin.part == EYE_PART:  # eyes are leaves
+                    continue
                 if connection.name in origin.child_connections:
                     continue
                 if connection.terminal_only and connection.child == origin.name:
@@ -193,7 +197,7 @@ class TopologyMutationMixin(MutationSettings):
         self,
         random_source: random.Random,
     ) -> str:
-        possible_origins = list(self.nodes.values())
+        possible_origins = self._possible_origin_nodes()
         possible_node_templates = [
             node
             for node in self._node_coding_pool()
@@ -230,7 +234,7 @@ class TopologyMutationMixin(MutationSettings):
         self,
         random_source: random.Random,
     ) -> str:
-        possible_origins = list(self.nodes.values())
+        possible_origins = self._possible_origin_nodes()
         if not possible_origins:
             return "fresh node-connection addition: unchanged; no valid origin node"
 
@@ -264,7 +268,12 @@ class TopologyMutationMixin(MutationSettings):
             node.part = EYE_PART
             node.shape = EYE_SHAPE
             node.size = self._eye_size(node.size)
+            node.joint_type = "fixed"
         return node
+
+    def _possible_origin_nodes(self) -> List[NodeGene]:
+        """Nodes a new connection may leave from: every node but eyes (leaves)."""
+        return [node for node in self.nodes.values() if node.part != EYE_PART]
 
     def _random_fresh_body_node(
         self,
@@ -357,10 +366,7 @@ class TopologyMutationMixin(MutationSettings):
         parent_node: NodeGene,
     ) -> None:
         if child_node.shape == EYE_SHAPE:
-            radius = self._clamp_child_dimension(
-                child_node.size[0], min(parent_node.size)
-            )
-            child_node.size = (radius, radius, radius)
+            child_node.size = (EYE_RADIUS,) * 3  # eyes have one fixed size
             return
         if child_node.shape in ROUND_BODY_SHAPES:
             parent_radius_extent = min(parent_node.size[1], parent_node.size[2])
@@ -555,15 +561,14 @@ class TopologyMutationMixin(MutationSettings):
             "orientation",
         )
         field_name = random_source.choice(mutable_fields)
-        if node.part == EYE_PART and field_name == "shape":
-            field_name = "size"  # an eye is always a sphere
+        if node.part == EYE_PART and field_name in ("shape", "size", "joint_type"):
+            field_name = "orientation"  # an eye's shape, size and joint are fixed
         base_path = ("new_node", node, field_name)
         value = getattr(node, field_name)
 
         if isinstance(value, (list, tuple)):
             index = random_source.randrange(len(value))
-            # A sphere's one size (its radius) is size[0].
-            base_path = (*base_path, 0 if node.part == EYE_PART else index)
+            base_path = (*base_path, index)
 
         owner, field_name, index = self._resolve_new_node_path(base_path)
         mutation_kind, min_mutation_std, keep_ordered_pair = self._mutation_spec(
