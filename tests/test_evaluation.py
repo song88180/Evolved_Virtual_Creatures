@@ -2107,7 +2107,9 @@ def test_light_response_term_rewards_separation_and_is_off_by_default():
     }
     metrics.update(actuator_count=0, body_count=1, origin_distance=1.0, pair_separation=1.0)
     config = SwimmingTargetEvaluationConfig()
-    assert fitness_callback(config, metrics, None).fitness == pytest.approx(0.0)
+    assert config.light_response_weight == 0.10  # on by default
+    off = replace(config, light_response_weight=0.0)
+    assert fitness_callback(off, metrics, None).fitness == pytest.approx(0.0)
     weighted = replace(config, light_response_weight=0.25)
     expected = 0.25 * 1.0 / config.target_distance_range[1]
     assert fitness_callback(weighted, metrics, None).fitness == pytest.approx(expected)

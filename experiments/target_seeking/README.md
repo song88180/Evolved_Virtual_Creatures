@@ -22,7 +22,7 @@ python experiments/target_seeking/run_batch.py L3_graph --seeds 1 2 3 4 5 6 7 8 
 ```
 
 Results so far (8 runs each, 60 by 60): graph baseline 3/8 successes; with
-`--light-response-weight` 0.10, 6/8; at 0.25 creatures swim about 3 times faster
+`--light-response-weight` 0.10 (now the task default), 6/8; at 0.25 creatures swim about 3 times faster
 and reach 15% of held-out targets instead of under 1%, but 2 of 8 runs learn to
 swim away from the light. Neural brains succeed in 7 to 8 of 8 runs in every
 setting tried.

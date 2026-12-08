@@ -67,7 +67,9 @@ class SwimmingTargetEvaluationConfig(EvaluationConfig):
     # that ignores its eyes does the same in both, so it earns 0; any
     # light-dependent movement earns some. At 0.25 or less, running away from
     # the light earns nothing net, so only approaching it pays. 0 disables it.
-    light_response_weight: float = 0.0
+    # 0.10 gave the most successful runs in December 2026 experiments
+    # (experiments/target_seeking); 0.25 swam faster but 2 of 8 runs fled.
+    light_response_weight: float = 0.10
     target_episodes: int = DEFAULT_TARGET_EPISODES
     target_distance_range: Sequence[float] = DEFAULT_TARGET_DISTANCE_RANGE
     target_seed: int = 0

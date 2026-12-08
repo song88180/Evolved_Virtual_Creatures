@@ -272,7 +272,7 @@ def add_target_arguments(
         help=(
             "Reward for ending up in different places for the two targets of "
             "an opposite pair (a creature that ignores its eyes earns 0). "
-            "(default: task default, 0)"
+            "(default: task default, 0.10)"
         ),
     )
     group.add_argument(
