@@ -276,6 +276,15 @@ def add_target_arguments(
         ),
     )
     group.add_argument(
+        "--still-weight",
+        type=float,
+        default=None,
+        help=(
+            "Penalty for ending an episode within the minimum travel distance "
+            "of the start; 0 turns it off. (default: task default, 0.05)"
+        ),
+    )
+    group.add_argument(
         "--reach-radius",
         type=float,
         default=None,

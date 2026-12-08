@@ -1101,3 +1101,29 @@ def test_evolve_records_eye_evolution_and_targets_in_the_run_header(tmp_path, ca
     assert "Eye evolution        : on" in header
     assert "Targets              : new positions every generation" in header
     assert json.loads((run_dir / "config.json").read_text())["eye_evolution"] is True
+
+
+def test_evolve_fades_the_light_response_weight_over_generations():
+    args = evolve_cli.parse_args([
+        "--task", "swimming_target", "--seed", "3", "--generations", "10",
+        "--light-response-schedule", "0.25,0",
+    ])
+    config = task_definition("swimming_target").config
+    weights = [
+        evolve_cli._config_for_generation(config, args, generation).light_response_weight
+        for generation in (0, 5, 10)
+    ]
+    assert weights == pytest.approx([0.25, 0.125, 0.0])
+
+
+def test_light_response_schedule_is_rejected_for_tasks_without_targets(capsys):
+    with pytest.raises(SystemExit, match="2"):
+        evolve_cli.parse_args(["--task", "swimming_x", "--light-response-schedule", "0.25,0"])
+    assert "needs a target task" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="2"):
+        evolve_cli.parse_args(["--task", "swimming_target", "--light-response-schedule", "-1,0"])
+
+
+def test_still_weight_option_reaches_the_target_config():
+    args = cli.parse_args(["evaluate", "--task", "swimming_target", "--still-weight", "0"])
+    assert resolve_task_definition(args).config.still_weight == 0.0

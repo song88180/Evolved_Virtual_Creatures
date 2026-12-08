@@ -154,9 +154,16 @@ def _verification_policy(args: argparse.Namespace) -> str:
 
 
 def _target_policy(args: argparse.Namespace) -> str:
-    if args.target_resample == "fixed":
-        return "fixed for the whole run (--target-seed)"
-    return "new positions every generation"
+    policy = (
+        "fixed for the whole run (--target-seed)"
+        if args.target_resample == "fixed"
+        else "new positions every generation"
+    )
+    schedule = getattr(args, "light_response_schedule", None)
+    if schedule is not None:
+        start, end = schedule
+        policy += f"; light-response weight {start:g} -> {end:g} over {args.generations} generations"
+    return policy
 
 
 def _task_specific_fields(config: Any) -> list[str]:

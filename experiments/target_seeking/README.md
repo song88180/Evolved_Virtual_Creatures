@@ -1,5 +1,7 @@
 # Target-seeking experiments
 
+See `HANDOFF.md` for the goal, the results so far and the next steps.
+
 Scripts for the `swimming_target` evolution experiments (December 2026). Runs
 and their measurements go to `runs/target_seeking/` (git-ignored).
 
@@ -10,6 +12,8 @@ and their measurements go to `runs/target_seeking/` (git-ignored).
   the default and the `--verify-top` physics; success means at least one eye
   and more than 0.02 m average closure under both. `--episode-seconds` changes
   the scored episode length.
+- `slurm/submit.py EXPERIMENT`: runs an experiment on the Slurm cluster (one
+  job array per mode plus a measurement job); see `HANDOFF.md`.
 - `add_eyes.py IN OUT --symmetry xz`: attaches a mirrored pair of eyes to the
   root of an existing genotype (used to seed target-seeking runs from evolved
   `swimming_away` swimmers).

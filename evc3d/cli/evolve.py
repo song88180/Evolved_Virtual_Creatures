@@ -101,6 +101,17 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     add_scoring_arguments(parser, "Evaluation episode duration in seconds.")
     add_target_arguments(parser)
     parser.add_argument(
+        "--light-response-schedule",
+        type=_parse_weight_range,
+        default=None,
+        metavar="START,END",
+        help=(
+            "Target tasks: change --light-response-weight linearly from START "
+            "to END over the generations, e.g. 0.25,0 to push creatures to move "
+            "early and judge them only on reaching the light at the end."
+        ),
+    )
+    parser.add_argument(
         "--target-resample",
         choices=TARGET_RESAMPLE_MODES,
         default="generation",
@@ -274,6 +285,10 @@ def validate(args: argparse.Namespace) -> None:
         and not task_definition(args.task).environment.supports_scheduled_gravity
     ):
         raise ValueError("--gradual-gravity-change is only supported for flying tasks")
+    if args.light_response_schedule is not None and not hasattr(
+        task_definition(args.task).config, "light_response_weight"
+    ):
+        raise ValueError("--light-response-schedule needs a target task")
     if args.latest_best_only and args.save_genotype_every_n is not None:
         raise ValueError(
             "--save-genotype-every-N conflicts with --latest-best-only"
@@ -520,10 +535,31 @@ def _config_for_generation(config, args: argparse.Namespace, generation: int):
     ``fixed``: the target seed is derived from the run seed, the configured
     target seed, and the generation, so a run is still reproducible.
     """
-    if not hasattr(config, "target_seed") or args.target_resample == "fixed":
+    if not hasattr(config, "target_seed"):
+        return config
+    if args.light_response_schedule is not None:
+        start, end = args.light_response_schedule
+        fraction = generation / args.generations if args.generations else 1.0
+        config = replace(config, light_response_weight=start + (end - start) * fraction)
+    if args.target_resample == "fixed":
         return config
     seed_text = f"{args.seed}:{config.target_seed}:{generation}"
     return replace(config, target_seed=random.Random(seed_text).randrange(2**32))
+
+
+def _parse_weight_range(value: str) -> tuple[float, float]:
+    """Parse START,END light-response weights (each non-negative)."""
+    try:
+        start, end = (float(part) for part in value.split(","))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "--light-response-schedule must be START,END, e.g. 0.25,0"
+        ) from error
+    if start < 0.0 or end < 0.0:
+        raise argparse.ArgumentTypeError(
+            "--light-response-schedule weights must be non-negative"
+        )
+    return start, end
 
 
 def _verification_environment(

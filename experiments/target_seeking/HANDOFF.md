@@ -1,0 +1,109 @@
+# Handoff: target-seeking experiments (December 2026)
+
+For whoever continues this work, including a Claude Code session on the
+cluster. Read `AGENTS.md` first: it has the project file map, the conda
+environment (`mujoco`) and the git workflow (never commit or push without the
+owner's approval; propose a commit message and ask).
+
+## Goal
+
+On the `swimming_target` task, in both control modes (`graph` and `neural`),
+more than half of evolution runs should end with a champion that has evolved
+eye structure and uses the eyes' signals: it swims to a randomly placed light
+and stays there.
+
+## How success is measured
+
+`experiments/target_seeking/measure.py` scores each run's champion on 3
+held-out target sets (target seeds 12345, 777, 31; 18 targets) with the normal
+physics and with the finer `--verify-top` physics (RK4, 4 physics steps per
+control step). A run succeeds when the champion has at least one eye and its
+average closure (distance closed per step toward the light) is above 0.02 m
+under both. Targets come in opposite pairs, so a creature that ignores its
+eyes provably closes at most 0: any clearly positive closure means it uses
+them. Also look at `reached` (fraction of targets reached within 0.1 m) and
+`speed`: the main failure so far is creatures that sense the light but swim too
+slowly (2 to 8 cm/s) to reach targets 0.3 to 2.0 m away in 10 s.
+
+## Current task defaults (see `evc3d/evolution_tasks/swimming_target.py`)
+
+- 6 targets per evaluation in opposite pairs, 0.3 to 2.0 m away in 3D; 10 s
+  episodes; new targets every generation.
+- Fitness: time-averaged closure / 2.0 m, plus `light_response_weight` (0.10)
+  x `pair_separation` / 2.0 m, minus energy (1e-7), angular speed (0.01),
+  volume, and a stillness penalty (`still_weight` 0.05 for ending within
+  0.2 m of the start). No per-body penalty.
+- `pair_separation`: how far apart the creature ends up for the two targets of
+  an opposite pair. A creature that ignores its eyes scores 0 on it; it rewards
+  any light-dependent movement and counters the pull toward barely moving.
+- Eyes: rigid 0.01 m leaf spheres, never the root; eye evolution on by
+  default. Neural networks read eyes nearest-first; graph mutation favours eye
+  signals (30%) and offers every eye to every part.
+- Seeds: `examples/swimmer_eye_graph.json`, `examples/swimmer_eye_neural.json`.
+
+## Results so far (8 runs each, 60 creatures x 60 generations, development machine)
+
+Means over all 8 runs; closure in m, speed in m/s.
+
+| Mode | Experiment | Options | Successes | Closure | Reached | Speed |
+|---|---|---|---|---|---|---|
+| graph | Baseline | weight 0 | 3/8 | 0.086 | 0.7% | 0.041 |
+| graph | Swim first, then steer | `swimming_away` champion + mirrored eyes (`add_eyes.py`) | 3/8 | 0.084 | 0.0% | 0.036 |
+| graph | Ring-to-sphere targets | elevation schedule 0 to 90 (code since removed) | 2/8 | 0.038 | 1.4% | 0.033 |
+| graph | 30 s episodes | `--episode-seconds 30` (scored at 10 s) | 5/8 | 0.158 | 0.7% | 0.036 |
+| graph | Light-response 0.10 | `--light-response-weight 0.10` (now default) | 6/8 | 0.166 | 2.8% | 0.061 |
+| graph | Light-response 0.15 | `--light-response-weight 0.15` | 4/8 | 0.235 | 14.6% | 0.085 |
+| graph | Light-response 0.25 | `--light-response-weight 0.25` | 5/8 | 0.130 | 14.6% | 0.131 |
+| neural | Baseline | weight 0 | 8/8 | 0.123 | 0.7% | 0.042 |
+| neural | Swim first, then steer | as above | 8/8 | 0.199 | 4.2% | 0.059 |
+| neural | Light-response 0.25 | `--light-response-weight 0.25` | 7/8 | 0.254 | 0.7% | 0.089 |
+
+What they showed:
+- The light-response reward is the only change that made creatures faster:
+  graph speed 3x and targets reached 0.7% to 15% at 0.25. One graph run
+  (weight 0.25, seed 1) reaches 17 of 18 held-out targets.
+- At 0.25, 2 of 8 graph runs earned the reward by swimming away from the light
+  (negative closure). At 0.10 that disappeared but most of the speed gain went.
+- Swimming first then steering, a ring-to-sphere curriculum and 30 s episodes
+  did little: evolution keeps choosing slow, cautious creatures.
+- Eight short runs per experiment put success rates within about +-1 to 2 runs.
+
+Caveats: several champions with many tiny eyes "fail to simulate" under the
+RK4 verification physics; RK4 is known to diverge on very light parts, so some
+of these may be the integrator's weakness rather than cheating. Consider also
+verifying with `implicitfast`. MuJoCo results can differ slightly between CPU
+types, so rerun a baseline on the cluster instead of comparing with the numbers
+above.
+
+## Next steps
+
+1. Fading weight: `--light-response-schedule 0.25,0` (push to move early, judge
+   only on reaching the light at the end), against the fixed 0.10 default, and
+   fading without the stillness penalty (`--still-weight 0`). This is the
+   `fade` experiment in `slurm/submit.py`: 16 seeds per batch at 100 x 100.
+2. Make the clear winner the task default, recording the evidence (a comment
+   beside the default and this file), with the owner's approval.
+3. Optionally check verification with `--verify-integrator implicitfast`.
+
+## Running on the cluster (Slurm)
+
+Account `sigbio_project19`, partition `sigbio`, 20 nodes of 128 cores and 1 TB
+RAM; the cluster is about 3x slower per core than the development machine.
+
+```bash
+conda activate mujoco
+pip install -e .                       # once, in the clone
+python experiments/target_seeking/slurm/submit.py fade --dry-run   # check
+python experiments/target_seeking/slurm/submit.py fade             # submit
+squeue -u $USER                                                    # watch
+cat runs/target_seeking/fade/summary.txt                           # results
+```
+
+`submit.py` writes one run table per mode, submits one job array per mode
+(one `evc3d evolve` per task, `--threads` = cores per task, default 8) and a
+measurement job that waits for both (`afterany`). Time limits come from
+measured run times with a 2x safety margin (about 5 h graph, 9 h neural at
+100 x 100 on 8 cores); `--hours` overrides. Resubmitting skips runs that
+already have a champion, so a timed-out batch can simply be submitted again.
+Run Claude Code on the login node only to submit and watch jobs: never run
+evolution there.

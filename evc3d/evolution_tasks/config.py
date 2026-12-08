@@ -117,6 +117,7 @@ CONFIG_FIELD_OPTIONS = (
     "target_index",
     "reach_radius",
     "light_response_weight",
+    "still_weight",
 )
 ENVIRONMENT_FIELD_OPTIONS = (
     "fluid_density",
