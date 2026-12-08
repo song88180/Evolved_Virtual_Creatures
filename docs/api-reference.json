@@ -2869,7 +2869,7 @@
       "SwimmingTargetEvaluationConfig": {
         "Purpose": "Frozen dataclass of simulation settings, target layout, and fitness weights for swimming_target.",
         "Constructor": {
-          "Signature": "SwimmingTargetEvaluationConfig(settle_seconds: float = 0.0, max_creature_height: float = 0.0, min_center_height_fraction: float = 0.0, initial_floor_contact_policy: str = 'allow', episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.0, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, min_travel_distance: float = 0.2, still_weight: float = 0.05, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
+          "Signature": "SwimmingTargetEvaluationConfig(settle_seconds: float = 0.0, max_creature_height: float = 0.0, min_center_height_fraction: float = 0.0, initial_floor_contact_policy: str = 'allow', episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.0, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, min_travel_distance: float = 0.2, still_weight: float = 0.05, light_response_weight: float = 0.0, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
           "Parameters": {
             "settle_seconds": {
               "Type": "float",
@@ -2991,6 +2991,11 @@
               "Default": "0.05",
               "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
             },
+            "light_response_weight": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Stepping-stone reward for how far apart the creature ends up in the two episodes of an opposite pair (pair_separation, divided by the largest target distance). A creature that ignores its eyes earns 0; at 0.25 or less running away from the light earns nothing net. 0 disables it."
+            },
             "target_episodes": {
               "Type": "int",
               "Default": "6",
@@ -3039,6 +3044,10 @@
           "still_weight": {
             "Type": "float",
             "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
+          },
+          "light_response_weight": {
+            "Type": "float",
+            "Description": "Stepping-stone reward for how far apart the creature ends up in the two episodes of an opposite pair (pair_separation, divided by the largest target distance). A creature that ignores its eyes earns 0; at 0.25 or less running away from the light earns nothing net. 0 disables it."
           },
           "target_episodes": {
             "Type": "int",

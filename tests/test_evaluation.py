@@ -2080,3 +2080,36 @@ def test_target_task_penalizes_creatures_that_stay_put():
 def test_target_task_rejects_negative_stillness_settings():
     with pytest.raises(ValueError, match="still_weight"):
         SwimmingTargetEvaluationConfig(still_weight=-1.0)
+
+
+def test_pair_separation_measures_how_differently_a_creature_answers_opposite_targets():
+    definition = task_definition("swimming_target")
+    blind = load_genotype_from_json("examples/example_genotype_graph.json")
+    result = evaluate_task(blind, definition)
+    # The same movement for both targets of a pair: no separation.
+    assert result.pair_separation == pytest.approx(0.0, abs=1e-9)
+    weighted = replace(definition.config, light_response_weight=0.25)
+    assert evaluate_task(blind, definition, config=weighted).fitness == pytest.approx(result.fitness)
+
+
+def test_light_response_term_rewards_separation_and_is_off_by_default():
+    from evc3d.evolution_tasks.swimming_target import fitness_callback
+
+    metrics = {
+        name: 0.0 for name in (
+            "origin_distance", "average_origin_speed", "forward_distance",
+            "average_forward_speed", "sideways_drift_speed", "control_energy",
+            "mean_angular_speed", "simulated_seconds", "total_volume",
+            "vertical_drift_speed", "initial_target_distance", "final_target_distance",
+            "min_target_distance", "mean_target_closure", "time_within_reach_fraction",
+            "target_reached_fraction",
+        )
+    }
+    metrics.update(actuator_count=0, body_count=1, origin_distance=1.0, pair_separation=1.0)
+    config = SwimmingTargetEvaluationConfig()
+    assert fitness_callback(config, metrics, None).fitness == pytest.approx(0.0)
+    weighted = replace(config, light_response_weight=0.25)
+    expected = 0.25 * 1.0 / config.target_distance_range[1]
+    assert fitness_callback(weighted, metrics, None).fitness == pytest.approx(expected)
+    with pytest.raises(ValueError, match="light_response_weight"):
+        SwimmingTargetEvaluationConfig(light_response_weight=-1.0)

@@ -88,15 +88,27 @@ def evaluate_task(
         return _score_episode(model, data, builder, definition, config)
 
     # One episode per target, each from a fresh state; any failure fails all.
-    results = []
+    # All episodes run before any is scored, so each can be compared with the
+    # episode of the opposite target (episodes 2k and 2k + 1 are a pair).
+    episodes = []
     for target_index in range(config.target_episodes):
-        result = _score_episode(
-            model,
-            mujoco.MjData(model),
-            builder,
-            definition,
-            replace(config, target_index=target_index),
+        episode_config = replace(config, target_index=target_index)
+        measured = _episode_metrics(
+            model, mujoco.MjData(model), builder, definition, episode_config
         )
+        if isinstance(measured, str):
+            return definition.failed_task_callback(episode_config, measured)
+        episodes.append((episode_config, *measured))
+    for first, second in zip(episodes[::2], episodes[1::2]):
+        separation = float(
+            np.linalg.norm(
+                np.asarray(first[1]["displacement"]) - np.asarray(second[1]["displacement"])
+            )
+        )
+        first[1]["pair_separation"] = second[1]["pair_separation"] = separation
+    results = []
+    for episode_config, controlled, passive in episodes:
+        result = _scored_result(definition, episode_config, controlled, passive)
         if result.build_failed or result.disqualified:
             return result
         results.append(result)
@@ -111,9 +123,37 @@ def _score_episode(
     config: task_config.EvaluationConfig,
 ):
     """Start, simulate, and score one episode; return the task's result."""
+    measured = _episode_metrics(model, data, builder, definition, config)
+    if isinstance(measured, str):
+        return definition.failed_task_callback(config, measured)
+    return _scored_result(definition, config, *measured)
+
+
+def _scored_result(definition, config, controlled_metrics, passive_metrics):
+    """Apply the task's fitness callback to one episode's metrics."""
+    result = definition.fitness_callback(config, controlled_metrics, passive_metrics)
+    if not math.isfinite(result.fitness):
+        return definition.failed_task_callback(
+            config, "Simulation produced a non-finite fitness."
+        )
+    return result
+
+
+def _episode_metrics(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    builder: PhenotypeBuilder,
+    definition: task_shared.TaskDefinition,
+    config: task_config.EvaluationConfig,
+):
+    """Start and simulate one episode.
+
+    Returns ``(controlled_metrics, passive_metrics)`` (``passive_metrics`` is
+    None without a passive baseline), or a failure reason string.
+    """
 
     def failed(reason: str):
-        return definition.failed_task_callback(config, reason)
+        return reason
 
     environment = definition.environment
     # Scored start: place, enforce the start rules, and settle. Viewing calls
@@ -153,13 +193,7 @@ def _score_episode(
         )
         if isinstance(passive_metrics, str):
             return failed(passive_metrics)
-
-    result = definition.fitness_callback(
-        config, controlled_metrics, passive_metrics
-    )
-    if not math.isfinite(result.fitness):
-        return failed("Simulation produced a non-finite fitness.")
-    return result
+    return controlled_metrics, passive_metrics
 
 
 def _average_results(results: list):
@@ -470,6 +504,11 @@ def _run_episode(
     )
     if target is not None:
         metrics.update(target.metrics())
+        # Final center-of-mass displacement, so evaluate_task can compare the
+        # episodes of opposite targets (see pair_separation).
+        metrics["displacement"] = tuple(
+            float(value) for value in final_center_of_mass - initial_center_of_mass
+        )
     if upright is not None:
         min_center_height = (
             initial_center_of_mass[2] * config.min_center_height_fraction

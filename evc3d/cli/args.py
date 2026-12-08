@@ -266,6 +266,16 @@ def add_target_arguments(
         help="Seed of the target positions. (default: task default)",
     )
     group.add_argument(
+        "--light-response-weight",
+        type=float,
+        default=None,
+        help=(
+            "Reward for ending up in different places for the two targets of "
+            "an opposite pair (a creature that ignores its eyes earns 0). "
+            "(default: task default, 0)"
+        ),
+    )
+    group.add_argument(
         "--reach-radius",
         type=float,
         default=None,

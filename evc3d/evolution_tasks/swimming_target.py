@@ -62,6 +62,12 @@ class SwimmingTargetEvaluationConfig(EvaluationConfig):
     # light-dependent variations it can then select. 0 disables it.
     min_travel_distance: float = 0.2
     still_weight: float = 0.05
+    # Stepping stone toward steering: reward how far apart the creature ends
+    # up in the two episodes of an opposite pair (pair_separation). A creature
+    # that ignores its eyes does the same in both, so it earns 0; any
+    # light-dependent movement earns some. At 0.25 or less, running away from
+    # the light earns nothing net, so only approaching it pays. 0 disables it.
+    light_response_weight: float = 0.0
     target_episodes: int = DEFAULT_TARGET_EPISODES
     target_distance_range: Sequence[float] = DEFAULT_TARGET_DISTANCE_RANGE
     target_seed: int = 0
@@ -98,6 +104,8 @@ class SwimmingTargetEvaluationConfig(EvaluationConfig):
             raise ValueError("target_index must be between 0 and target_episodes - 1")
         if self.min_travel_distance < 0.0 or self.still_weight < 0.0:
             raise ValueError("min_travel_distance and still_weight must be non-negative")
+        if self.light_response_weight < 0.0:
+            raise ValueError("light_response_weight must be non-negative")
 
 
 @dataclass(frozen=True)
@@ -112,6 +120,7 @@ class SwimmingTargetEvaluationResult(EvaluationResult):
     time_within_reach_fraction: float
     target_reached_fraction: float
     stillness_penalty: float
+    pair_separation: float
     build_failed: bool = False
     disqualified: bool = False
     failure_reason: str | None = None
@@ -150,7 +159,9 @@ def place_light_source(model, data, config: SwimmingTargetEvaluationConfig) -> s
     masses = model.body_mass[body_ids]
     center = (data.xipos[body_ids] * masses[:, None]).sum(axis=0) / masses.sum()
     offset = target_offsets(
-        config.target_seed, config.target_episodes, config.target_distance_range
+        config.target_seed,
+        config.target_episodes,
+        config.target_distance_range,
     )[config.target_index]
     # A site compiled at the origin is flagged as sharing its body's frame, and
     # MuJoCo then ignores site_pos; clear the flag so the new position is used.
@@ -175,10 +186,13 @@ def stillness_penalty(config: SwimmingTargetEvaluationConfig, travel: float) -> 
 
 def fitness_callback(config, metrics: dict, _passive_metrics: dict | None):
     still = stillness_penalty(config, metrics["origin_distance"])
+    # Reported by evaluate_task, which compares the two episodes of each pair.
+    separation = metrics.get("pair_separation", 0.0)
     fitness = (
         config.closure_weight
         * metrics["mean_target_closure"]
         / config.target_distance_range[1]
+        + config.light_response_weight * separation / config.target_distance_range[1]
         - config.energy_weight * metrics["control_energy"]
         - config.angular_speed_weight * metrics["mean_angular_speed"]
         - config.body_count_weight * metrics["body_count"]
@@ -187,7 +201,9 @@ def fitness_callback(config, metrics: dict, _passive_metrics: dict | None):
         - still
     )
     return make_result(
-        SwimmingTargetEvaluationResult, fitness, dict(metrics, stillness_penalty=still)
+        SwimmingTargetEvaluationResult,
+        fitness,
+        dict(metrics, stillness_penalty=still, pair_separation=separation),
     )
 
 
@@ -200,6 +216,7 @@ TARGET_RESULT_FIELDS = (
     ResultField("Time within reach", "time_within_reach_fraction", ".3f"),
     ResultField("Targets reached", "target_reached_fraction", ".3f"),
     ResultField("Stillness penalty", "stillness_penalty"),
+    ResultField("Pair separation", "pair_separation"),
 )
 
 
