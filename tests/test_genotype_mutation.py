@@ -1550,3 +1550,22 @@ def test_evolved_eyes_stay_rigid_leaves(control_mode):
         for node in genotype.nodes.values():
             if node.part == "eye":
                 assert node.joint_type == "fixed" and not node.child_connections
+
+
+def test_stale_mutation_paths_cannot_give_an_eye_a_joint_shape_or_size():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/example_genotype.json")
+    name = next(
+        name for name, node in genotype.nodes.items()
+        if name != genotype.root and not node.child_connections
+    )
+    # Paths collected while the node was a body part...
+    stale = [("node", name, "joint_type"), ("node", name, "shape"), ("node", name, "size", 1)]
+    rng = random.Random(0)
+    genotype._mutate_parameter_path(("node", name, "part"), rng)  # ...then it became an eye
+    for path in stale:
+        assert "unchanged" in genotype._mutate_parameter_path(path, rng)
+    node = genotype.nodes[name]
+    assert (node.joint_type, node.shape, node.size) == ("fixed", "sphere", (0.01, 0.01, 0.01))
+    _reloaded(genotype)

@@ -120,6 +120,17 @@ class ValueMutationMixin(MutationSettings):
 
         owner, field_name, index = self._resolve_parameter_path(parameter_path)
         if (
+            isinstance(owner, NodeGene)
+            and owner.part == EYE_PART
+            and field_name in ("shape", "size", "joint_type")
+        ):
+            # Paths are collected before a batch runs, so this node may have
+            # become an eye since; an eye's shape, size and joint are fixed.
+            return (
+                f"{self._describe_parameter_target(parameter_path)}.{field_name}: "
+                "unchanged; eyes have a fixed shape, size and joint"
+            )
+        if (
             parameter_type == "connection"
             and field_name == "terminal_only"
             and not owner.terminal_only
