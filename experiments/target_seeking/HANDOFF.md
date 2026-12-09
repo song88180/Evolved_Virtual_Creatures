@@ -83,7 +83,13 @@ above.
    `fade` experiment in `slurm/submit.py`: 16 seeds per batch at 100 x 100.
 2. Make the clear winner the task default, recording the evidence (a comment
    beside the default and this file), with the owner's approval.
-3. Optionally check verification with `--verify-integrator implicitfast`.
+3. Re-score with stable verification physics:
+   `python experiments/target_seeking/slurm/rescore.py fade` (implicitfast x4,
+   results in `runs/target_seeking/fade/summary_implicitfast4.txt`). A local
+   check on 3 graph champions that crashed under RK4 found all 3 genuine under
+   implicitfast; two scored identically, while one with 192 eyes kept a
+   positive closure but fell from 0.66 m to 0.26 m, so part of its default
+   score depended on coarse integration.
 
 ## Running on the cluster (Slurm)
 
@@ -105,5 +111,7 @@ measurement job that waits for both (`afterany`). Time limits come from
 measured run times with a 2x safety margin (about 5 h graph, 9 h neural at
 100 x 100 on 8 cores); `--hours` overrides. Resubmitting skips runs that
 already have a champion, so a timed-out batch can simply be submitted again.
+`slurm/rescore.py EXPERIMENT` re-scores a finished experiment with other
+verification physics without overwriting the original measurement.
 Run Claude Code on the login node only to submit and watch jobs: never run
 evolution there.

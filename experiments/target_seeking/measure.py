@@ -1,13 +1,18 @@
 """Measure evolved swimming_target champions.
 
 usage: python experiments/target_seeking/measure.py RUN_DIR... [--json OUT]
-           [--episode-seconds S]
+           [--episode-seconds S] [--verify-integrator RK4|implicitfast|...]
+           [--verify-substeps N]
 
 For each run directory (one ``evc3d evolve`` output), the champion
 (``latest_best_genotype.json`` or ``best_genotype.json``) is scored on three
 held-out target sets (target seeds evolution never uses) with the task's
-default physics and with the finer ``--verify-top`` physics (RK4, 4 physics
-steps per control step). Reported per champion:
+default physics and with finer verification physics (by default RK4 with 4
+physics steps per control step, as ``evc3d evolve --verify-top``;
+``--verify-integrator`` and ``--verify-substeps`` change it). RK4 can diverge on
+very light parts such as eyes; ``implicitfast`` handles them stably, so scoring
+with both tells integration-error creatures from ones RK4 cannot simulate.
+Reported per champion:
 
 * eyes: generated eye count
 * closure: mean distance closed per step (m), averaged over the target sets;
@@ -15,6 +20,7 @@ steps per control step). Reported per champion:
 * reached / within: fraction of targets reached / of time spent within reach
 * speed, travel: average speed (m/s) and distance (m) from the start
 * success: eyes > 0 and closure > SUCCESS_CLOSURE under both physics
+* default_failure / verified_failure: why a check failed to simulate, if it did
 
 The summary gives the success rate and group means.
 """
@@ -53,8 +59,9 @@ def _physics_scores(genotype, definition, environment) -> dict | None:
         )
         for seed in HELD_OUT_SEEDS
     ]
-    if any(r.build_failed or r.disqualified for r in results):
-        return None
+    failed = [r for r in results if r.build_failed or r.disqualified]
+    if failed:
+        return None, failed[0].failure_reason
 
     def mean(name):
         return sum(getattr(r, name) for r in results) / len(results)
@@ -66,12 +73,17 @@ def _physics_scores(genotype, definition, environment) -> dict | None:
         "within": mean("time_within_reach_fraction"),
         "speed": mean("average_origin_speed"),
         "travel": mean("origin_distance"),
-    }
+    }, None
 
 
 
 
-def measure(run: str, episode_seconds: float | None = None) -> dict:
+def measure(
+    run: str,
+    episode_seconds: float | None = None,
+    verify_integrator: str = VERIFY_INTEGRATOR,
+    verify_substeps: int = VERIFY_SUBSTEPS,
+) -> dict:
     from evc3d.evolution_tasks import task_definition
     from evc3d.genotype_io import load_genotype_from_json
     from evc3d.graph_analysis import count_eye_instances
@@ -84,11 +96,11 @@ def measure(run: str, episode_seconds: float | None = None) -> dict:
     genotype = load_genotype_from_json(champion_path(Path(run)))
     fine = replace(
         definition.environment,
-        integrator=VERIFY_INTEGRATOR,
-        physics_substeps=definition.environment.physics_substeps * VERIFY_SUBSTEPS,
+        integrator=verify_integrator,
+        physics_substeps=definition.environment.physics_substeps * verify_substeps,
     )
-    default = _physics_scores(genotype, definition, None)
-    verified = _physics_scores(genotype, definition, fine)
+    default, default_failure = _physics_scores(genotype, definition, None)
+    verified, verified_failure = _physics_scores(genotype, definition, fine)
     eyes = count_eye_instances(genotype)
     success = (
         eyes > 0
@@ -103,6 +115,9 @@ def measure(run: str, episode_seconds: float | None = None) -> dict:
         "eyes": eyes,
         "default": default,
         "verified": verified,
+        "verify_physics": f"{verify_integrator} x{verify_substeps}",
+        "default_failure": default_failure,
+        "verified_failure": verified_failure,
         "success": success,
     }
 
@@ -123,17 +138,31 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--episode-seconds", type=float, default=None,
                         help="episode length to score with (default: the task's, 10 s)")
+    parser.add_argument("--verify-integrator", default=VERIFY_INTEGRATOR,
+                        choices=("Euler", "RK4", "implicit", "implicitfast"),
+                        help=f"integrator of the verification physics (default: {VERIFY_INTEGRATOR})")
+    parser.add_argument("--verify-substeps", type=int, default=VERIFY_SUBSTEPS,
+                        help=f"physics steps per control step when verifying (default: {VERIFY_SUBSTEPS})")
     args = parser.parse_args()
+    if args.verify_substeps < 1:
+        parser.error("--verify-substeps must be at least 1")
 
+    n = len(args.runs)
     with ProcessPoolExecutor(args.workers) as pool:
-        rows = list(pool.map(measure, args.runs, [args.episode_seconds] * len(args.runs)))
+        rows = list(pool.map(measure, args.runs, [args.episode_seconds] * n,
+                             [args.verify_integrator] * n, [args.verify_substeps] * n))
 
+    print(f"verification physics: {args.verify_integrator}, "
+          f"{args.verify_substeps} physics steps per control step")
     print(f"{'run':40s} eyes  default: closure reach within speed travel"
           f"  | verified: closure reach within speed travel  success")
     for row in rows:
         name = os.path.relpath(row["run"])
         print(f"{name[-40:]:40s} {row['eyes']:4d}  {_fmt(row['default'])}  | "
               f"{_fmt(row['verified'])}  {'YES' if row['success'] else 'no'}")
+        for which in ("default", "verified"):
+            if row[f"{which}_failure"]:
+                print(f"{'':40s}   {which} check failed: {row[f'{which}_failure']}")
     successes = [row for row in rows if row["success"]]
     print(f"\nsuccess: {len(successes)}/{len(rows)}")
     for label, group in (("successful", successes),

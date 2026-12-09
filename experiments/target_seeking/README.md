@@ -11,7 +11,12 @@ and their measurements go to `runs/target_seeking/` (git-ignored).
 - `measure.py RUN_DIR...`: scores each champion on 3 held-out target sets with
   the default and the `--verify-top` physics; success means at least one eye
   and more than 0.02 m average closure under both. `--episode-seconds` changes
-  the scored episode length.
+  the scored episode length; `--verify-integrator` and `--verify-substeps`
+  change the verification physics (default RK4 x4). A check that fails prints
+  its reason.
+- `slurm/rescore.py EXPERIMENT [--verify-integrator implicitfast]`: re-scores
+  every champion of a finished cluster experiment with other verification
+  physics, into `summary_<integrator><substeps>.txt` beside the original.
 - `slurm/submit.py EXPERIMENT`: runs an experiment on the Slurm cluster (one
   job array per mode plus a measurement job); see `HANDOFF.md`.
 - `add_eyes.py IN OUT --symmetry xz`: attaches a mirrored pair of eyes to the
