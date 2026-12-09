@@ -24,8 +24,12 @@ if [ -f "$RUN_DIR/latest_best_genotype.json" ]; then
     exit 0
 fi
 
+# Conda's activate/deactivate hooks (e.g. gxx_linux-64's) read unset
+# variables, so turn off `set -u` while conda runs.
+set +u
 if [ -n "${CONDA_SH:-}" ]; then source "$CONDA_SH"; else source "$(conda info --base)/etc/profile.d/conda.sh"; fi
 conda activate "${CONDA_ENV:-mujoco}"
+set -u
 # Each evaluation worker process should use one core.
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 

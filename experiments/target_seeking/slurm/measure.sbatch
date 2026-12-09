@@ -22,8 +22,12 @@ LABEL=${2:-}
 shift $(( $# < 2 ? $# : 2 ))
 SUFFIX=${LABEL:+_$LABEL}
 cd "$SLURM_SUBMIT_DIR"
+# Conda's activate/deactivate hooks (e.g. gxx_linux-64's) read unset
+# variables, so turn off `set -u` while conda runs.
+set +u
 if [ -n "${CONDA_SH:-}" ]; then source "$CONDA_SH"; else source "$(conda info --base)/etc/profile.d/conda.sh"; fi
 conda activate "${CONDA_ENV:-mujoco}"
+set -u
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
 SUMMARY="$EXPERIMENT_DIR/summary$SUFFIX.txt"
