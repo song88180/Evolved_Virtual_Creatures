@@ -2,8 +2,11 @@
 
 usage (from the repository root, on the cluster's login node):
     python experiments/target_seeking/slurm/submit.py EXPERIMENT [--size full|quick]
-        [--seeds 16] [--cpus 8] [--modes graph neural] [--variants v1 v2]
+        [--seeds 30] [--cpus 8] [--modes graph neural] [--variants v1 v2]
         [--hours H] [--max-parallel N] [--dry-run]
+
+Time limits default to the slowest run observed on the cluster for that mode,
+scaled by run size, cores, --verify-top and --episode-seconds, times 2.
 
 Each (variant, mode) is a batch of runs, seeds 1..N, in
 runs/target_seeking/EXPERIMENT/<variant>_<mode>/s<seed>; one job array per
@@ -32,27 +35,46 @@ VARIANTS = {
     "w010_nostill": ["--still-weight", "0"],
     "fade025": ["--light-response-schedule", "0.25,0"],
     "fade025_nostill": ["--light-response-schedule", "0.25,0", "--still-weight", "0"],
+    # Re-score the top creatures (as many as the elites) with RK4 every generation.
+    "w010_verify": ["--verify-top"],
 }
 EXPERIMENTS = {
     "fade": ["w010", "fade025", "fade025_nostill"],
     "weights": ["off", "w010", "w015", "w025"],
     "baseline": ["off", "w010"],
+    # Verification during evolution against the same runs without it. Seeds
+    # 1-16 of w010 also repeat fade's w010 batch exactly on the same machine.
+    "verify": ["w010", "w010_verify"],
 }
 SIZES = {"quick": (60, 60), "full": (100, 100)}
 SEED_GENOTYPES = {mode: f"examples/swimmer_eye_{mode}.json" for mode in ("graph", "neural")}
 
-# Measured on the development machine: hours for one 60 x 60 run (3600
-# creature-generations, 10 s episodes) on one core, with all cores busy.
-LOCAL_HOURS_PER_3600 = {"graph": 1.2, "neural": 2.5}
-SERVER_SLOWDOWN = 3.0  # the cluster is about 3x slower per core
-PARALLEL_EFFICIENCY = 0.6  # evaluation speed-up per added core, roughly
+# Measured on the cluster (fade experiment, 2026-12-08): the slowest of 48 runs
+# of 100 x 100 (10,000 creature-generations, 10 s episodes) on 8 cores. Means
+# were 19 min (graph) and 68 min (neural).
+SLOWEST_MINUTES_PER_10000_ON_8_CORES = {"graph": 44, "neural": 109}
+EXTRA_CORE_EFFICIENCY = 0.75  # speed-up per core beyond 8, roughly
+VERIFY_FACTOR = 1.5  # --verify-top re-scores the top creatures with RK4 x4
 SAFETY = 2.0
+MIN_MINUTES = 30
 
 
-def time_limit_hours(mode: str, population: int, generations: int, cpus: int) -> int:
-    work = LOCAL_HOURS_PER_3600[mode] * population * generations / 3600
-    speedup = 1.0 if cpus == 1 else cpus * PARALLEL_EFFICIENCY
-    return max(1, math.ceil(work * SERVER_SLOWDOWN / speedup * SAFETY))
+def time_limit_minutes(mode: str, population: int, generations: int, cpus: int,
+                       extra: list[str]) -> int:
+    """Slurm time limit for one run: the slowest observed run, scaled, times SAFETY."""
+    minutes = SLOWEST_MINUTES_PER_10000_ON_8_CORES[mode] * population * generations / 10000
+    cores = cpus if cpus <= 8 else 8 + EXTRA_CORE_EFFICIENCY * (cpus - 8)
+    minutes *= 8 / cores
+    if "--verify-top" in extra:
+        minutes *= VERIFY_FACTOR
+    if "--episode-seconds" in extra:
+        minutes *= float(extra[extra.index("--episode-seconds") + 1]) / 10
+    minutes *= SAFETY
+    return max(MIN_MINUTES, math.ceil(minutes / 15) * 15)
+
+
+def slurm_time(minutes: int) -> str:
+    return f"{minutes // 60}:{minutes % 60:02d}:00"
 
 
 def sbatch(args: list[str], dry_run: bool) -> str:
@@ -69,10 +91,10 @@ def main() -> None:
     parser.add_argument("--variants", nargs="+", choices=sorted(VARIANTS))
     parser.add_argument("--modes", nargs="+", default=["graph", "neural"], choices=sorted(SEED_GENOTYPES))
     parser.add_argument("--size", default="full", choices=sorted(SIZES))
-    parser.add_argument("--seeds", type=int, default=16, help="runs per batch (seeds 1..N)")
+    parser.add_argument("--seeds", type=int, default=30, help="replicate runs per batch (seeds 1..N)")
     parser.add_argument("--cpus", type=int, default=8, help="cores per run")
     parser.add_argument("--mem-per-cpu", default="2G")
-    parser.add_argument("--hours", type=int, help="time limit per run, overriding the estimate")
+    parser.add_argument("--hours", type=float, help="time limit per run, overriding the estimate")
     parser.add_argument("--max-parallel", type=int, help="at most this many array tasks at once")
     parser.add_argument("--dry-run", action="store_true", help="write tables, print sbatch commands, submit nothing")
     args = parser.parse_args()
@@ -95,19 +117,25 @@ def main() -> None:
         ]
         table = out / f"table_{mode}.tsv"
         table.write_text("\n".join(lines) + "\n")
-        hours = args.hours or time_limit_hours(mode, population, generations, args.cpus)
+        # One array per mode, so its limit must cover its slowest variant.
+        minutes = (
+            math.ceil(args.hours * 60) if args.hours
+            else max(time_limit_minutes(mode, population, generations, args.cpus, VARIANTS[v])
+                     for v in variants)
+        )
         array = f"1-{len(lines)}" + (f"%{args.max_parallel}" if args.max_parallel else "")
         print(f"{mode}: {len(lines)} runs ({len(variants)} variants x {args.seeds} seeds), "
-              f"{population} x {generations}, {args.cpus} cores, time limit {hours} h")
+              f"{population} x {generations}, {args.cpus} cores, time limit {slurm_time(minutes)}")
         array_ids.append(sbatch([
             f"--array={array}", f"--cpus-per-task={args.cpus}", f"--mem-per-cpu={args.mem_per_cpu}",
-            f"--time={hours}:00:00", f"--job-name=evc3d-{args.experiment}-{mode}",
+            f"--time={slurm_time(minutes)}", f"--job-name=evc3d-{args.experiment}-{mode}",
             f"--output={logs}/%x_%A_%a.out", str(HERE / "run_array.sbatch"), str(table),
         ], args.dry_run))
 
     measure_id = sbatch([
         f"--dependency=afterany:{':'.join(array_ids)}", "--cpus-per-task=32", "--mem-per-cpu=2G",
-        "--time=6:00:00", f"--job-name=evc3d-{args.experiment}-measure",
+        # The fade measurement (96 champions, RK4 x4) took 3 minutes.
+        "--time=1:00:00", f"--job-name=evc3d-{args.experiment}-measure",
         f"--output={logs}/%x_%j.out", str(HERE / "measure.sbatch"), str(out),
     ], args.dry_run)
     print(f"\nevolution arrays: {' '.join(array_ids)}   measurement: {measure_id}")

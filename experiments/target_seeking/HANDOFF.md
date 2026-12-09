@@ -80,9 +80,22 @@ above.
 1. Fading weight: `--light-response-schedule 0.25,0` (push to move early, judge
    only on reaching the light at the end), against the fixed 0.10 default, and
    fading without the stillness penalty (`--still-weight 0`). This is the
-   `fade` experiment in `slurm/submit.py`: 16 seeds per batch at 100 x 100.
+   `fade` experiment in `slurm/submit.py` (run with 16 seeds per batch at
+   100 x 100; the default is now 30).
 2. Make the clear winner the task default, recording the evidence (a comment
-   beside the default and this file), with the owner's approval.
+   beside the default and this file), with the owner's approval. The fade
+   experiment (16 seeds x 100 x 100) found w010, fade025 and fade025_nostill
+   indistinguishable (12 to 16 of 16 successes), so w = 0.10 stays.
+2b. Verification during evolution: the `verify` experiment
+   (`slurm/submit.py verify`) runs w010 with and without `--verify-top` (RK4
+   x4 on the top creatures each generation), 30 replicates each per mode; seeds
+   1-16 of the plain w010 batches should reproduce fade's exactly. RK4
+   diverges on very light parts such as the 2 g eyes, so watch whether it
+   pushes evolution away from eyes. Re-score champions with
+   `rescore.py EXPERIMENT --verify-integrator Euler --verify-substeps 100`: the
+   exploit study (runs/exploit_study/SUMMARY.md) used Euler at dt = 0.0001 as
+   ground truth; implicitfast x4 let 3 of 11 known fake swimmers through there,
+   so it is not a trustworthy check on its own.
 3. Re-score with stable verification physics:
    `python experiments/target_seeking/slurm/rescore.py fade` (implicitfast x4,
    results in `runs/target_seeking/fade/summary_implicitfast4.txt`). A local
@@ -108,8 +121,10 @@ cat runs/target_seeking/fade/summary.txt                           # results
 `submit.py` writes one run table per mode, submits one job array per mode
 (one `evc3d evolve` per task, `--threads` = cores per task, default 8) and a
 measurement job that waits for both (`afterany`). Time limits come from
-measured run times with a 2x safety margin (about 5 h graph, 9 h neural at
-100 x 100 on 8 cores); `--hours` overrides. Resubmitting skips runs that
+the slowest run measured on the cluster with a 2x safety margin: 1.5 h graph
+and 3.75 h neural at 100 x 100 on 8 cores (the fade runs took 19 and 68 min on
+average, 44 and 109 min at most), 1.5x more with `--verify-top`; `--hours`
+overrides. Resubmitting skips runs that
 already have a champion, so a timed-out batch can simply be submitted again.
 `slurm/rescore.py EXPERIMENT` re-scores a finished experiment with other
 verification physics without overwriting the original measurement.
