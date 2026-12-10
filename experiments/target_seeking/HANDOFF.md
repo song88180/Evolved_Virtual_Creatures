@@ -86,6 +86,16 @@ above.
    beside the default and this file), with the owner's approval. The fade
    experiment (16 seeds x 100 x 100) found w010, fade025 and fade025_nostill
    indistinguishable (12 to 16 of 16 successes), so w = 0.10 stays.
+2a. Result (2026-12-10): `--verify-top` is now on by default in `evc3d evolve`
+   for every task (verifying as many creatures as `--elite-count`;
+   `--no-verify-top` or `--verify-top 0` turns it off). In the graph-mode
+   `verify` experiment (30 replicates each), verified runs passed the RK4
+   check 30/30 against 25/30 without, with the same median eye count (8); the
+   unverified runs' higher closure (0.42 vs 0.32 m) came only from creatures
+   with more than 4 eyes (0.475 vs 0.339 m; 0.297 vs 0.291 m with 4 or fewer),
+   consistent with integration error inflating them. Seeds 1-16 reproduced the
+   fade experiment byte for byte. The variants in `slurm/submit.py` that ran
+   before this change now pass `--no-verify-top` to keep their meaning.
 2b. Verification during evolution: the `verify` experiment
    (`slurm/submit.py verify`) runs w010 with and without `--verify-top` (RK4
    x4 on the top creatures each generation), 30 replicates each per mode; seeds

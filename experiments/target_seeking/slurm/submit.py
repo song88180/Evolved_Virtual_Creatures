@@ -25,17 +25,21 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 ROOT = Path("runs/target_seeking")
 
-# Extra evc3d evolve options per variant; [] is the task default
-# (light-response weight 0.10, stillness penalty 0.05).
+# Extra evc3d evolve options per variant. The task defaults are light-response
+# weight 0.10 and stillness penalty 0.05; evolve verifies the top creatures
+# (as many as the elites) with RK4 every generation by default since
+# 2026-12-10, so the variants below that ran before then pass
+# --no-verify-top to keep their meaning.
+NO_VERIFY = ["--no-verify-top"]
 VARIANTS = {
-    "off": ["--light-response-weight", "0"],
-    "w010": [],
-    "w015": ["--light-response-weight", "0.15"],
-    "w025": ["--light-response-weight", "0.25"],
-    "w010_nostill": ["--still-weight", "0"],
-    "fade025": ["--light-response-schedule", "0.25,0"],
-    "fade025_nostill": ["--light-response-schedule", "0.25,0", "--still-weight", "0"],
-    # Re-score the top creatures (as many as the elites) with RK4 every generation.
+    "off": ["--light-response-weight", "0", *NO_VERIFY],
+    "w010": NO_VERIFY,
+    "w015": ["--light-response-weight", "0.15", *NO_VERIFY],
+    "w025": ["--light-response-weight", "0.25", *NO_VERIFY],
+    "w010_nostill": ["--still-weight", "0", *NO_VERIFY],
+    "fade025": ["--light-response-schedule", "0.25,0", *NO_VERIFY],
+    "fade025_nostill": ["--light-response-schedule", "0.25,0", "--still-weight", "0", *NO_VERIFY],
+    # The current evolve default: verification on.
     "w010_verify": ["--verify-top"],
 }
 EXPERIMENTS = {
@@ -65,7 +69,7 @@ def time_limit_minutes(mode: str, population: int, generations: int, cpus: int,
     minutes = SLOWEST_MINUTES_PER_10000_ON_8_CORES[mode] * population * generations / 10000
     cores = cpus if cpus <= 8 else 8 + EXTRA_CORE_EFFICIENCY * (cpus - 8)
     minutes *= 8 / cores
-    if "--verify-top" in extra:
+    if "--no-verify-top" not in extra:  # verification is on by default
         minutes *= VERIFY_FACTOR
     if "--episode-seconds" in extra:
         minutes *= float(extra[extra.index("--episode-seconds") + 1]) / 10

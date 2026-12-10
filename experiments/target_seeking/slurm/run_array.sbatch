@@ -4,6 +4,7 @@
 #
 # usage (from the repository root): sbatch [options] run_array.sbatch TABLE
 # TABLE lines: RUN_DIR <tab> SEED <tab> GENOTYPE <tab> POPULATION <tab> GENERATIONS <tab> EXTRA_ARGS
+# (evolve verifies the top creatures by default; EXTRA_ARGS may hold --no-verify-top)
 #
 # Environment: CONDA_ENV (default mujoco); CONDA_SH to point at conda.sh if
 # `conda` is not on the batch PATH.

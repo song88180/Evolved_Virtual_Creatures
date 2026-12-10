@@ -171,15 +171,24 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         type=int,
         nargs="?",
         const=None,
-        default=0,
+        default=None,
         metavar="N",
         help=(
             "Each generation, re-score the N best creatures with finer physics "
             "(--verify-substeps, --verify-integrator) and rank them by that "
             "score, repeating until the N best are all verified. Blocks "
             "creatures that only score well because of integration error. "
-            "Without N, verifies --elite-count creatures. 0 disables."
+            "On by default; without N, verifies --elite-count creatures. "
+            "--verify-top 0 or --no-verify-top turns it off. "
+            "(default: --elite-count)"
         ),
+    )
+    group.add_argument(
+        "--no-verify-top",
+        dest="verify_top",
+        action="store_const",
+        const=0,
+        help="Do not re-score the best creatures with finer physics (same as --verify-top 0).",
     )
     group.add_argument(
         "--verify-substeps",
@@ -270,7 +279,9 @@ def validate(args: argparse.Namespace) -> None:
     if args.initial_mutations < 0:
         raise ValueError("--initial-mutations must be non-negative")
     if args.verify_top is None:
-        # Bare --verify-top: verify exactly the creatures kept as elites.
+        # The default and bare --verify-top: verify exactly the creatures kept
+        # as elites. Without verification the coarse task physics lets
+        # creatures score through integration error (runs/exploit_study).
         args.verify_top = args.elite_count
     if not 0 <= args.verify_top <= args.population_size:
         raise ValueError("--verify-top must be between 0 and population size")

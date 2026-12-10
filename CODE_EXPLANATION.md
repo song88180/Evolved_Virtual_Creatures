@@ -376,6 +376,8 @@ During simulation, `control.apply_controller()` is the single entry point that w
 
 Evaluation (`evaluation.evaluate_task`) and viewing (`evc3d view`, via `scene.py`) build, place, and settle the creature the same way, so what you watch starts exactly like what was scored.
 
+`evc3d evolve` scores every creature with the task's coarse physics (one physics step per 0.01 s control step), where creatures can evolve to score through integration error, for example by jiggling until they fly away. So by default it also re-scores the best creatures of each generation (as many as `--elite-count`) with finer physics (RK4, 4 physics steps per control step; `--verify-substeps`, `--verify-integrator`) and ranks them by that score (`evolution.verify_leading_creatures`). `--verify-top N` verifies N creatures, and `--no-verify-top` or `--verify-top 0` turns it off.
+
 ## Eyes and Light
 
 A task whose environment sets `light_source=True` gets a `light_source` site in the world (a site, not a body, because bodies `1..n` must all be the creature). Every eye part senses it with three signals, computed by `light.eye_reading` in the eye's own frame:

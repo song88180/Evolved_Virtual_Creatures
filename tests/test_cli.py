@@ -307,6 +307,8 @@ def test_evolve_best_creature_xml_uses_gravity_the_best_was_scored_in(
             "--threads", "1",
             "--gradual-gravity-change=-1.0,-9.0",
             "--output-dir", str(tmp_path),
+            # The fitness is faked above; real verification would rescore it.
+            "--no-verify-top",
         ]
     )
 
