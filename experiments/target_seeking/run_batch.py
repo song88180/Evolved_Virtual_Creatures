@@ -55,7 +55,7 @@ def main() -> None:
     failed = sum(process.wait() != 0 for process in processes)
     if failed:
         print(f"{failed} run(s) failed; see the logs in {out}")
-    if args.no_measure or args.task != "swimming_target":
+    if args.no_measure or not args.task.endswith("_target"):  # only target tasks are measured
         return
     runs = [str(out / f"s{seed}") for seed in args.seeds if (out / f"s{seed}").exists()]
     measured = subprocess.run(
