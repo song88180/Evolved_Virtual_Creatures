@@ -66,6 +66,12 @@ from evc3d.evolution_tasks.swimming_target import (
     TASK_ENVIRONMENT as SWIMMING_TARGET_ENVIRONMENT,
     fitness_callback as swimming_target_fitness,
 )
+from evc3d.evolution_tasks.walking_target import (
+    WalkingTargetEvaluationConfig,
+    WalkingTargetEvaluationResult,
+    TASK_ENVIRONMENT as WALKING_TARGET_ENVIRONMENT,
+    fitness_callback as walking_target_fitness,
+)
 from evc3d.evolution_tasks.swimming_x import (
     SwimmingEvaluationConfig,
     SwimmingEvaluationResult,
@@ -224,6 +230,12 @@ def test_task_registry_covers_every_task_and_config():
             walking_away_fitness,
             WALKING_AWAY_ENVIRONMENT,
         ),
+        "walking_target": (
+            WalkingTargetEvaluationConfig,
+            WalkingTargetEvaluationResult,
+            walking_target_fitness,
+            WALKING_TARGET_ENVIRONMENT,
+        ),
         "flying_x": (
             FlyingEvaluationConfig,
             FlyingEvaluationResult,
@@ -266,7 +278,7 @@ def test_evaluation_module_lazily_loads_builtin_tasks():
         "assert not shared.TASK_REGISTRY; "
         "assert tasks.task_names() == "
         "('swimming_x', 'swimming_away', 'swimming_target', 'walking_x', "
-        "'walking_away', "
+        "'walking_away', 'walking_target', "
         "'flying_x', 'flying_away')"
     )
     subprocess.run([sys.executable, "-c", script], check=True)
@@ -291,6 +303,7 @@ def test_evolution_tasks_package_import_has_no_registration_side_effect():
         "swimming_target",
         "walking_x",
         "walking_away",
+        "walking_target",
         "flying_x",
         "flying_away",
     ),
@@ -2115,3 +2128,63 @@ def test_light_response_term_rewards_separation_and_is_off_by_default():
     assert fitness_callback(weighted, metrics, None).fitness == pytest.approx(expected)
     with pytest.raises(ValueError, match="light_response_weight"):
         SwimmingTargetEvaluationConfig(light_response_weight=-1.0)
+
+
+
+# --- walking_target ----------------------------------------------------------
+
+
+def test_planar_target_offsets_are_horizontal_opposite_pairs():
+    from evc3d.evolution_tasks.targets import target_offsets
+
+    offsets = target_offsets(seed=3, episodes=8, distance_range=(0.5, 1.5), planar=True)
+    for plus, minus in zip(offsets[::2], offsets[1::2]):
+        np.testing.assert_allclose(plus, -minus)
+        assert plus[2] == 0.0
+        assert 0.5 <= np.linalg.norm(plus) <= 1.5
+    np.testing.assert_allclose(offsets, target_offsets(3, 8, (0.5, 1.5), planar=True))
+
+
+def test_walking_targets_are_placed_on_a_ring_once_the_creature_has_settled():
+    from evc3d.evolution_tasks.targets import target_offsets
+    from evc3d.simulation import start_episode
+
+    definition = task_definition("walking_target")
+    genotype = load_genotype_from_json("examples/walker_eye_graph.json")
+    model, data, _ = evaluation._build_model(genotype, definition)
+    config = replace(definition.config, target_index=3)
+    assert start_episode(model, data, config, definition.environment) is None
+    assert data.time == 0.0
+    center = evaluation._creature_center_of_mass(model, data)
+    expected = target_offsets(0, 6, config.target_distance_range, planar=True)[3]
+    np.testing.assert_allclose(data.site_xpos[0] - center, expected, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    "path", ("examples/example_genotype.json", "examples/walker_eye_graph.json")
+)
+def test_walkers_that_ignore_their_eyes_cannot_close_on_targets(path):
+    result = evaluate_task(load_genotype_from_json(path), task_definition("walking_target"))
+    assert not result.build_failed and not result.disqualified
+    assert result.mean_target_closure <= 1e-9
+    assert result.pair_separation == pytest.approx(0.0, abs=1e-9)
+
+
+def test_target_tracker_can_ignore_height():
+    model = mujoco.MjModel.from_xml_string(
+        '<mujoco><worldbody><site name="light_source" pos="1 0 5"/>'
+        '<body><freejoint/><geom size="0.1"/></body></worldbody></mujoco>'
+    )
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    flat = evaluation._TargetTracker(model, data, np.zeros(3), 0.1, horizontal=True)
+    full = evaluation._TargetTracker(model, data, np.zeros(3), 0.1)
+    assert flat.initial_distance == pytest.approx(1.0)
+    assert full.initial_distance == pytest.approx(math.sqrt(26.0))
+
+
+def test_one_eyed_genotype_runs_on_both_walking_tasks():
+    genotype = load_genotype_from_json("examples/swimmer_eye_neural.json")
+    for task in ("walking_target", "walking_away"):
+        result = evaluate_task(genotype, task_definition(task))
+        assert not result.build_failed and not result.disqualified

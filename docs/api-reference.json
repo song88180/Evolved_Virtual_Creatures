@@ -922,7 +922,7 @@
   },
   "evc3d.evolution_tasks": {
     "Overview": {
-      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks. `swimming_target` is a standalone light-seeking task: it sets RolloutPolicy.track_target and allow_eye_evolution, and its environment has a light source that its initialization callback places at each episode's target.",
+      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks. `swimming_target` and `walking_target` are light-seeking tasks built on the helper module `targets` (listed in NON_TASK_MODULES): both set RolloutPolicy.track_target and allow_eye_evolution, and their environments have a light source that a callback places at each episode's target (swimming_target after placement, walking_target after settling, on a horizontal ring).",
       "Main_Use_Cases": [
         "Add a new locomotion task as a single module",
         "Look up a task's config defaults and result metrics in its module entry"
@@ -933,11 +933,13 @@
         "evc3d.evolution_tasks.swimming_target",
         "evc3d.evolution_tasks.walking_x",
         "evc3d.evolution_tasks.walking_away",
+        "evc3d.evolution_tasks.walking_target",
         "evc3d.evolution_tasks.flying_x",
         "evc3d.evolution_tasks.flying_away",
         "evc3d.evolution_tasks.shared",
         "evc3d.evolution_tasks.config",
         "evc3d.evolution_tasks.families",
+        "evc3d.evolution_tasks.targets",
         "evc3d.evaluation"
       ]
     },
@@ -2015,7 +2017,7 @@
       "EnvironmentFamily": {
         "Purpose": "Declarative MuJoCo physics and initial placement for one task.",
         "Constructor": {
-          "Signature": "EnvironmentFamily(name: str = 'swimming', timestep: float = 0.01, gravity: float = 0.0, fluid_density: float | None = 1000.0, fluid_viscosity: float | None = 0.001, fluid_shape: str | None = None, fluid_coef: Sequence[float] | None = None, body_density: float = 500.0, body_friction: Sequence[float] = (1.0, 0.5, 0.5), creature_contype: int = 0, creature_conaffinity: int = 0, self_collision_contype: int = 2, self_collision_conaffinity: int = 2, floor_position: Sequence[float] = (0.0, 0.0, -0.05), floor_size: Sequence[float] = (5.0, 5.0, 0.1), floor_contype: int = 0, floor_conaffinity: int = 0, initial_root_position: Sequence[float] = (0.0, 0.0, 0.6), initial_floor_clearance: float | None = None, integrator: str = 'Euler', physics_substeps: int = 1, supports_scheduled_gravity: bool = False, light_source: bool = False, initialization_callback: Callable | None = None) -> None",
+          "Signature": "EnvironmentFamily(name: str = 'swimming', timestep: float = 0.01, gravity: float = 0.0, fluid_density: float | None = 1000.0, fluid_viscosity: float | None = 0.001, fluid_shape: str | None = None, fluid_coef: Sequence[float] | None = None, body_density: float = 500.0, body_friction: Sequence[float] = (1.0, 0.5, 0.5), creature_contype: int = 0, creature_conaffinity: int = 0, self_collision_contype: int = 2, self_collision_conaffinity: int = 2, floor_position: Sequence[float] = (0.0, 0.0, -0.05), floor_size: Sequence[float] = (5.0, 5.0, 0.1), floor_contype: int = 0, floor_conaffinity: int = 0, initial_root_position: Sequence[float] = (0.0, 0.0, 0.6), initial_floor_clearance: float | None = None, integrator: str = 'Euler', physics_substeps: int = 1, supports_scheduled_gravity: bool = False, light_source: bool = False, initialization_callback: Callable | None = None, settled_callback: Callable | None = None) -> None",
           "Parameters": {
             "name": {"Type": "str", "Default": "'swimming'", "Description": "Gene or object name."},
             "timestep": {"Type": "float", "Default": "0.01", "Description": "Physics timestep in seconds."},
@@ -2040,7 +2042,8 @@
             "physics_substeps": {"Type": "int", "Default": "1", "Description": "MuJoCo steps per control step; the model timestep is timestep / physics_substeps while controllers still update once per timestep."},
             "supports_scheduled_gravity": {"Type": "bool", "Default": "False", "Description": "Whether evolve --gradual-gravity-change is allowed."},
             "light_source": {"Type": "bool", "Default": "False", "Description": "Emit the light_source site that eyes sense; the task's initialization_callback places it each episode."},
-            "initialization_callback": {"Type": "Callable | None", "Default": "None", "Description": "Optional task-specific placement callback (model, data, config) -> failure or None."}
+            "initialization_callback": {"Type": "Callable | None", "Default": "None", "Description": "Optional task-specific placement callback (model, data, config) -> failure or None."},
+            "settled_callback": {"Type": "Callable | None", "Default": "None", "Description": "Like initialization_callback, but called by start_episode once the creature has settled (after settle_seconds), just before the episode starts; walking_target places its light source here."}
           },
           "Raises": []
         },
@@ -3076,8 +3079,8 @@
     },
     "Functions": {
       "target_offsets": {
-        "Signature": "target_offsets(seed: int, episodes: int, distance_range: Sequence[float]) -> list[np.ndarray]",
-        "Purpose": "Target positions relative to the starting center of mass, in episode order: episodes 2k and 2k+1 are the opposite pair +r*v and -r*v, with a random 3D direction v and distance r per pair.",
+        "Signature": "target_offsets(seed: int, episodes: int, distance_range: Sequence[float], planar: bool = False) -> list[np.ndarray]",
+        "Purpose": "Target positions relative to the starting center of mass, in episode order: episodes 2k and 2k+1 are the opposite pair +r*v and -r*v, with a random 3D direction v and distance r per pair (defined in evolution_tasks.targets, shared with walking_target).",
         "Parameters": {
           "seed": {
             "Type": "int",
@@ -3093,6 +3096,11 @@
             "Type": "Sequence[float]",
             "Default": "required",
             "Description": "(MIN, MAX) distance in meters."
+          },
+          "planar": {
+            "Type": "bool",
+            "Default": "False",
+            "Description": "Directions in the horizontal plane (walkers) instead of 3D."
           }
         },
         "Returns": {
@@ -3102,8 +3110,8 @@
         "Raises": []
       },
       "place_light_source": {
-        "Signature": "place_light_source(model, data, config: SwimmingTargetEvaluationConfig) -> str | None",
-        "Purpose": "Environment initialization callback: move the light_source site to the center of mass plus this episode's target offset.",
+        "Signature": "place_light_source(model, data, config: TargetConfig, planar: bool = False) -> str | None",
+        "Purpose": "Environment initialization callback: move the light_source site to the center of mass plus this episode's target offset (defined in evolution_tasks.targets, shared with walking_target).",
         "Parameters": {
           "model": {
             "Type": "mujoco.MjModel",
@@ -3119,6 +3127,11 @@
             "Type": "SwimmingTargetEvaluationConfig",
             "Default": "required",
             "Description": "Task config (target_seed, target_episodes, target_distance_range, target_index)."
+          },
+          "planar": {
+            "Type": "bool",
+            "Default": "False",
+            "Description": "Directions in the horizontal plane (walkers) instead of 3D."
           }
         },
         "Returns": {
@@ -3150,6 +3163,179 @@
       }
     },
     "Exceptions": {}
+  },
+  "evc3d.evolution_tasks.targets": {
+    "Overview": {
+      "Purpose": "Building blocks shared by the light-seeking target tasks (swimming_target, walking_target): the TargetConfig fields and their rules, the target layout (opposite pairs, in 3D or on a horizontal ring), the light-placement callback, the stillness penalty and the target result fields. A helper module (NON_TASK_MODULES), never loaded as a task; each task keeps its own fitness expression.",
+      "Main_Use_Cases": [
+        "Combine TargetConfig with a task's config base to make a new target task",
+        "Compute target positions for a seed (target_offsets)"
+      ],
+      "Related_Modules": [
+        "evc3d.evolution_tasks.swimming_target",
+        "evc3d.evolution_tasks.walking_target",
+        "evc3d.evaluation",
+        "evc3d.light"
+      ]
+    },
+    "Classes": {
+      "TargetConfig": {
+        "Purpose": "Frozen dataclass of target-task config fields. List it before the task's config base, e.g. class SwimmingTargetEvaluationConfig(TargetConfig, EvaluationConfig): the base's fields come first, and fields both define (body_count_weight, energy_weight, angular_speed_weight) keep their place with the defaults set here. Its __post_init__ validates the target fields after the base's.",
+        "Constructor": {
+          "Signature": "TargetConfig(body_count_weight: float = 0.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, min_travel_distance: float = 0.2, still_weight: float = 0.05, light_response_weight: float = 0.1, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
+          "Parameters": {
+            "body_count_weight": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Fitness penalty per body; 0 here (other tasks 0.001) so a single still body does not beat creatures that keep the parts sensing needs."
+            },
+            "closure_weight": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "Weight of the time-averaged closure (divided by the largest target distance)."
+            },
+            "energy_weight": {
+              "Type": "float",
+              "Default": "1e-07",
+              "Description": "Control-energy penalty weight; 10x lighter than other swimming tasks so small exploratory movements do not lose to standing still."
+            },
+            "angular_speed_weight": {
+              "Type": "float",
+              "Default": "0.01",
+              "Description": "Mean angular-speed penalty weight."
+            },
+            "min_travel_distance": {
+              "Type": "float",
+              "Default": "0.2",
+              "Description": "Distance in meters from the start below which an episode pays the stillness penalty (0 disables it)."
+            },
+            "still_weight": {
+              "Type": "float",
+              "Default": "0.05",
+              "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
+            },
+            "light_response_weight": {
+              "Type": "float",
+              "Default": "0.1",
+              "Description": "Stepping-stone reward for how far apart the creature ends up in the two episodes of an opposite pair (pair_separation, divided by the largest target distance). A creature that ignores its eyes earns 0; at 0.25 or less running away from the light earns nothing net. 0 disables it; 0.10 by default, the weight with the most successful runs in experiments."
+            },
+            "target_episodes": {
+              "Type": "int",
+              "Default": "6",
+              "Description": "Targets per evaluation; even, since targets come in opposite pairs."
+            },
+            "target_distance_range": {
+              "Type": "Sequence[float]",
+              "Default": "(0.3, 2.0)",
+              "Description": "Target distance range (MIN, MAX) in meters; reach_radius < MIN <= MAX."
+            },
+            "target_seed": {
+              "Type": "int",
+              "Default": "0",
+              "Description": "Seed of the target positions (evolve derives a new one each generation unless --target-resample fixed)."
+            },
+            "target_index": {
+              "Type": "int",
+              "Default": "0",
+              "Description": "Which target an episode uses; evaluation runs every index, view shows one."
+            },
+            "reach_radius": {
+              "Type": "float",
+              "Default": "0.1",
+              "Description": "Distance in meters within which the creature counts as at the target."
+            }
+          },
+          "Raises": [
+            "ValueError"
+          ]
+        }
+      }
+    },
+    "Functions": {
+      "target_offsets": {
+        "Signature": "target_offsets(seed: int, episodes: int, distance_range: Sequence[float], planar: bool = False) -> list[np.ndarray]",
+        "Purpose": "Target positions relative to the starting center of mass, in episode order: episodes 2k and 2k+1 are the opposite pair +r*v and -r*v, with a random 3D direction v and distance r per pair.",
+        "Parameters": {
+          "seed": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Target seed."
+          },
+          "episodes": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Number of targets (even)."
+          },
+          "distance_range": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "(MIN, MAX) distance in meters."
+          },
+          "planar": {
+            "Type": "bool",
+            "Default": "False",
+            "Description": "Directions in the horizontal plane (walkers) instead of 3D."
+          }
+        },
+        "Returns": {
+          "Type": "list[np.ndarray]",
+          "Description": "One 3D offset per episode."
+        },
+        "Raises": []
+      },
+      "place_light_source": {
+        "Signature": "place_light_source(model, data, config: TargetConfig, planar: bool = False) -> str | None",
+        "Purpose": "Environment initialization callback: move the light_source site to the center of mass plus this episode's target offset.",
+        "Parameters": {
+          "model": {
+            "Type": "mujoco.MjModel",
+            "Default": "required",
+            "Description": "Compiled MuJoCo model (its site_pos is updated)."
+          },
+          "data": {
+            "Type": "mujoco.MjData",
+            "Default": "required",
+            "Description": "Placed simulation state."
+          },
+          "config": {
+            "Type": "SwimmingTargetEvaluationConfig",
+            "Default": "required",
+            "Description": "Task config (target_seed, target_episodes, target_distance_range, target_index)."
+          },
+          "planar": {
+            "Type": "bool",
+            "Default": "False",
+            "Description": "Directions in the horizontal plane (walkers) instead of 3D."
+          }
+        },
+        "Returns": {
+          "Type": "str | None",
+          "Description": "A failure reason when the model has no light source, else None."
+        },
+        "Raises": []
+      },
+      "stillness_penalty": {
+        "Signature": "stillness_penalty(config: SwimmingTargetEvaluationConfig, travel: float) -> float",
+        "Purpose": "still_weight * max(0, 1 - travel / min_travel_distance): the penalty for an episode that ends travel meters from its start (0 when min_travel_distance is 0).",
+        "Parameters": {
+          "config": {
+            "Type": "SwimmingTargetEvaluationConfig",
+            "Default": "required",
+            "Description": "Task config."
+          },
+          "travel": {
+            "Type": "float",
+            "Default": "required",
+            "Description": "Distance of the final center of mass from the start (origin_distance)."
+          }
+        },
+        "Returns": {
+          "Type": "float",
+          "Description": "The penalty, from 0 to still_weight."
+        },
+        "Raises": []
+      }
+    }
   },
   "evc3d.evolution_tasks.walking_x": {
     "Overview": {

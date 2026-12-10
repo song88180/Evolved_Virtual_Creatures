@@ -51,6 +51,10 @@ class EnvironmentFamily:
     # initialization_callback places it for each episode.
     light_source: bool = False
     initialization_callback: Callable | None = None
+    # Like initialization_callback, but called once the creature has settled
+    # (after settle_seconds), just before the episode starts; walkers place
+    # their targets here so they are centred where the episode really starts.
+    settled_callback: Callable | None = None
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.isidentifier():

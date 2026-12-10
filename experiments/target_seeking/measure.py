@@ -1,8 +1,11 @@
-"""Measure evolved swimming_target champions.
+"""Measure evolved target-task champions (swimming_target, walking_target).
 
 usage: python experiments/target_seeking/measure.py RUN_DIR... [--json OUT]
            [--episode-seconds S] [--verify-integrator RK4|implicitfast|...]
-           [--verify-substeps N]
+           [--verify-substeps N] [--task TASK]
+
+Each run is scored on the task it was evolved for (the "task" in its
+config.json), or on --task.
 
 For each run directory (one ``evc3d evolve`` output), the champion
 (``latest_best_genotype.json`` or ``best_genotype.json``) is scored on three
@@ -38,6 +41,14 @@ HELD_OUT_SEEDS = (12345, 777, 31)
 SUCCESS_CLOSURE = 0.02  # m
 VERIFY_SUBSTEPS = 4
 VERIFY_INTEGRATOR = "RK4"
+
+
+def run_task(run: Path) -> str:
+    """The task a run was evolved for, from its config.json (swimming_target if absent)."""
+    config = run / "config.json"
+    if config.exists():
+        return json.loads(config.read_text()).get("task") or "swimming_target"
+    return "swimming_target"
 
 
 def champion_path(run: Path) -> Path:
@@ -83,12 +94,13 @@ def measure(
     episode_seconds: float | None = None,
     verify_integrator: str = VERIFY_INTEGRATOR,
     verify_substeps: int = VERIFY_SUBSTEPS,
+    task: str | None = None,
 ) -> dict:
     from evc3d.evolution_tasks import task_definition
     from evc3d.genotype_io import load_genotype_from_json
     from evc3d.graph_analysis import count_eye_instances
 
-    definition = task_definition("swimming_target")
+    definition = task_definition(task or run_task(Path(run)))
     if episode_seconds is not None:
         definition = replace(
             definition, config=replace(definition.config, episode_seconds=episode_seconds)
@@ -111,6 +123,7 @@ def measure(
     )
     return {
         "run": run,
+        "task": definition.name,
         "control_mode": genotype.control_mode,
         "eyes": eyes,
         "default": default,
@@ -143,6 +156,8 @@ def main() -> None:
                         help=f"integrator of the verification physics (default: {VERIFY_INTEGRATOR})")
     parser.add_argument("--verify-substeps", type=int, default=VERIFY_SUBSTEPS,
                         help=f"physics steps per control step when verifying (default: {VERIFY_SUBSTEPS})")
+    parser.add_argument("--task", default=None,
+                        help="score on this task instead of the one each run was evolved for")
     args = parser.parse_args()
     if args.verify_substeps < 1:
         parser.error("--verify-substeps must be at least 1")
@@ -150,7 +165,8 @@ def main() -> None:
     n = len(args.runs)
     with ProcessPoolExecutor(args.workers) as pool:
         rows = list(pool.map(measure, args.runs, [args.episode_seconds] * n,
-                             [args.verify_integrator] * n, [args.verify_substeps] * n))
+                             [args.verify_integrator] * n, [args.verify_substeps] * n,
+                             [args.task] * n))
 
     print(f"verification physics: {args.verify_integrator}, "
           f"{args.verify_substeps} physics steps per control step")

@@ -320,13 +320,22 @@ class _TargetTracker:
     ``mean_target_closure``. Inside ``reach_radius`` counts as at the target.
     """
 
-    def __init__(self, model, data, initial_center_of_mass, reach_radius: float):
+    def __init__(
+        self,
+        model,
+        data,
+        initial_center_of_mass,
+        reach_radius: float,
+        horizontal: bool = False,
+    ):
         self.site_id = mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_SITE, LIGHT_SOURCE_SITE
         )
         if self.site_id < 0:
             raise ValueError("The task tracks a target but the model has no light source.")
         self.reach_radius = reach_radius
+        # Walkers are scored on distance along the floor, height ignored.
+        self.horizontal = horizontal
         self.initial_distance = self._distance(data, initial_center_of_mass)
         self.distance = self.initial_distance
         self.min_distance = self.initial_distance
@@ -335,7 +344,10 @@ class _TargetTracker:
         self.sample_count = 0
 
     def _distance(self, data, center_of_mass: np.ndarray) -> float:
-        return float(np.linalg.norm(data.site_xpos[self.site_id] - center_of_mass))
+        offset = data.site_xpos[self.site_id] - center_of_mass
+        if self.horizontal:
+            offset = offset[:2]
+        return float(np.linalg.norm(offset))
 
     def update(self, data, center_of_mass: np.ndarray) -> None:
         distance = self._distance(data, center_of_mass)
@@ -421,7 +433,13 @@ def _run_episode(
     )
     upright = _UprightTracker.for_body(model, root_body_name)
     target = (
-        _TargetTracker(model, data, initial_center_of_mass, config.reach_radius)
+        _TargetTracker(
+            model,
+            data,
+            initial_center_of_mass,
+            config.reach_radius,
+            horizontal=policy.horizontal_origin_distance,
+        )
         if policy.track_target
         else None
     )
@@ -506,9 +524,10 @@ def _run_episode(
         metrics.update(target.metrics())
         # Final center-of-mass displacement, so evaluate_task can compare the
         # episodes of opposite targets (see pair_separation).
-        metrics["displacement"] = tuple(
-            float(value) for value in final_center_of_mass - initial_center_of_mass
-        )
+        displacement = final_center_of_mass - initial_center_of_mass
+        if policy.horizontal_origin_distance:
+            displacement[2] = 0.0
+        metrics["displacement"] = tuple(float(value) for value in displacement)
     if upright is not None:
         min_center_height = (
             initial_center_of_mass[2] * config.min_center_height_fraction

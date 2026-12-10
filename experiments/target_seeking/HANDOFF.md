@@ -114,6 +114,20 @@ above.
    positive closure but fell from 0.66 m to 0.26 m, so part of its default
    score depended on coarse integration.
 
+## walking_target (added 2026-12-10)
+
+The same task on the walking world: targets on a horizontal ring at the
+walker's height, placed after it settles; distances along the floor. Graph runs
+start from `examples/walker_eye_graph.json` (the graph eye seed collapses under
+gravity on every walking task, so its legs are at half strength); neural runs
+from `examples/swimmer_eye_neural.json`. No evolution results yet; time limits
+in `submit.py` use a guessed 2x factor over swimming until measured. A tiny
+local run hinted that walkers may settle on standing still (a still walker
+scores -0.05 from the stillness penalty, above the moving seed's -0.08 with its
+height-loss penalty), so check speed and travel in the first results. Run with
+`python experiments/target_seeking/slurm/submit.py verify --task walking_target`
+(results in `runs/target_seeking/verify_walking_target/`).
+
 ## Running on the cluster (Slurm)
 
 Account `sigbio_project19`, partition `sigbio`, 20 nodes of 128 cores and 1 TB

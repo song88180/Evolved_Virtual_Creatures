@@ -17,8 +17,10 @@ and their measurements go to `runs/target_seeking/` (git-ignored).
 - `slurm/rescore.py EXPERIMENT [--verify-integrator implicitfast]`: re-scores
   every champion of a finished cluster experiment with other verification
   physics, into `summary_<integrator><substeps>.txt` beside the original.
-- `slurm/submit.py EXPERIMENT`: runs an experiment on the Slurm cluster (one
-  job array per mode plus a measurement job); see `HANDOFF.md`.
+- `slurm/submit.py EXPERIMENT [--task walking_target]`: runs an experiment on
+  the Slurm cluster (one job array per mode plus a measurement job); see
+  `HANDOFF.md`. Experiments on tasks other than `swimming_target` go to
+  `runs/target_seeking/EXPERIMENT_TASK/`.
 - `add_eyes.py IN OUT --symmetry xz`: attaches a mirrored pair of eyes to the
   root of an existing genotype (used to seed target-seeking runs from evolved
   `swimming_away` swimmers).

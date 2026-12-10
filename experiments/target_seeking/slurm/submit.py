@@ -2,6 +2,7 @@
 
 usage (from the repository root, on the cluster's login node):
     python experiments/target_seeking/slurm/submit.py EXPERIMENT [--size full|quick]
+        [--task swimming_target|walking_target]
         [--seeds 30] [--cpus 8] [--modes graph neural] [--variants v1 v2]
         [--hours H] [--max-parallel N] [--dry-run]
 
@@ -51,7 +52,17 @@ EXPERIMENTS = {
     "verify": ["w010", "w010_verify"],
 }
 SIZES = {"quick": (60, 60), "full": (100, 100)}
-SEED_GENOTYPES = {mode: f"examples/swimmer_eye_{mode}.json" for mode in ("graph", "neural")}
+# Seed genotype per task and mode. The graph eye seed collapses under gravity
+# (disqualified on every walking task), so walkers use a copy with its leg
+# strokes at half strength.
+SEED_GENOTYPES = {
+    "swimming_target": {mode: f"examples/swimmer_eye_{mode}.json" for mode in ("graph", "neural")},
+    "walking_target": {
+        "graph": "examples/walker_eye_graph.json",
+        "neural": "examples/swimmer_eye_neural.json",
+    },
+}
+MODES = ("graph", "neural")
 
 # Measured on the cluster (fade experiment, 2026-12-08): the slowest of 48 runs
 # of 100 x 100 (10,000 creature-generations, 10 s episodes) on 8 cores. Means
@@ -59,14 +70,18 @@ SEED_GENOTYPES = {mode: f"examples/swimmer_eye_{mode}.json" for mode in ("graph"
 SLOWEST_MINUTES_PER_10000_ON_8_CORES = {"graph": 44, "neural": 109}
 EXTRA_CORE_EFFICIENCY = 0.75  # speed-up per core beyond 8, roughly
 VERIFY_FACTOR = 1.5  # --verify-top re-scores the top creatures with RK4 x4
+# Not measured yet: walking episodes settle for 1 s first and simulate floor
+# contacts. Recalibrate from the first walking_target runs (sacct).
+TASK_TIME_FACTOR = {"swimming_target": 1.0, "walking_target": 2.0}
 SAFETY = 2.0
 MIN_MINUTES = 30
 
 
 def time_limit_minutes(mode: str, population: int, generations: int, cpus: int,
-                       extra: list[str]) -> int:
+                       extra: list[str], task: str = "swimming_target") -> int:
     """Slurm time limit for one run: the slowest observed run, scaled, times SAFETY."""
     minutes = SLOWEST_MINUTES_PER_10000_ON_8_CORES[mode] * population * generations / 10000
+    minutes *= TASK_TIME_FACTOR[task]
     cores = cpus if cpus <= 8 else 8 + EXTRA_CORE_EFFICIENCY * (cpus - 8)
     minutes *= 8 / cores
     if "--no-verify-top" not in extra:  # verification is on by default
@@ -93,7 +108,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("experiment", help=f"one of {', '.join(EXPERIMENTS)}, or a new name with --variants")
     parser.add_argument("--variants", nargs="+", choices=sorted(VARIANTS))
-    parser.add_argument("--modes", nargs="+", default=["graph", "neural"], choices=sorted(SEED_GENOTYPES))
+    parser.add_argument("--task", default="swimming_target", choices=sorted(SEED_GENOTYPES))
+    parser.add_argument("--modes", nargs="+", default=list(MODES), choices=MODES)
     parser.add_argument("--size", default="full", choices=sorted(SIZES))
     parser.add_argument("--seeds", type=int, default=30, help="replicate runs per batch (seeds 1..N)")
     parser.add_argument("--cpus", type=int, default=8, help="cores per run")
@@ -107,15 +123,19 @@ def main() -> None:
     if not variants:
         parser.error(f"unknown experiment {args.experiment!r}: give --variants")
     population, generations = SIZES[args.size]
-    out = ROOT / args.experiment
+    # swimming_target experiments keep their original folders; other tasks get
+    # the task appended (verify -> verify_walking_target) so they never mix.
+    name = args.experiment if args.task == "swimming_target" else f"{args.experiment}_{args.task}"
+    out = ROOT / name
     logs = out / "logs"
     logs.mkdir(parents=True, exist_ok=True)
 
     array_ids = []
     for mode in args.modes:
         lines = [
-            "\t".join((str(out / f"{variant}_{mode}" / f"s{seed}"), str(seed), SEED_GENOTYPES[mode],
-                       str(population), str(generations), " ".join(VARIANTS[variant])))
+            "\t".join((str(out / f"{variant}_{mode}" / f"s{seed}"), str(seed),
+                       SEED_GENOTYPES[args.task][mode], str(population), str(generations),
+                       args.task, " ".join(VARIANTS[variant])))
             for variant in variants
             for seed in range(1, args.seeds + 1)
         ]
@@ -124,22 +144,22 @@ def main() -> None:
         # One array per mode, so its limit must cover its slowest variant.
         minutes = (
             math.ceil(args.hours * 60) if args.hours
-            else max(time_limit_minutes(mode, population, generations, args.cpus, VARIANTS[v])
+            else max(time_limit_minutes(mode, population, generations, args.cpus, VARIANTS[v], args.task)
                      for v in variants)
         )
         array = f"1-{len(lines)}" + (f"%{args.max_parallel}" if args.max_parallel else "")
-        print(f"{mode}: {len(lines)} runs ({len(variants)} variants x {args.seeds} seeds), "
+        print(f"{args.task} {mode}: {len(lines)} runs ({len(variants)} variants x {args.seeds} seeds), "
               f"{population} x {generations}, {args.cpus} cores, time limit {slurm_time(minutes)}")
         array_ids.append(sbatch([
             f"--array={array}", f"--cpus-per-task={args.cpus}", f"--mem-per-cpu={args.mem_per_cpu}",
-            f"--time={slurm_time(minutes)}", f"--job-name=evc3d-{args.experiment}-{mode}",
+            f"--time={slurm_time(minutes)}", f"--job-name=evc3d-{name}-{mode}",
             f"--output={logs}/%x_%A_%a.out", str(HERE / "run_array.sbatch"), str(table),
         ], args.dry_run))
 
     measure_id = sbatch([
         f"--dependency=afterany:{':'.join(array_ids)}", "--cpus-per-task=32", "--mem-per-cpu=2G",
         # The fade measurement (96 champions, RK4 x4) took 3 minutes.
-        "--time=1:00:00", f"--job-name=evc3d-{args.experiment}-measure",
+        "--time=1:00:00", f"--job-name=evc3d-{name}-measure",
         f"--output={logs}/%x_%j.out", str(HERE / "measure.sbatch"), str(out),
     ], args.dry_run)
     print(f"\nevolution arrays: {' '.join(array_ids)}   measurement: {measure_id}")
