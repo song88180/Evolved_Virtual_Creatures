@@ -8,8 +8,8 @@
 #
 # Environment: CONDA_ENV (default mujoco); CONDA_SH to point at conda.sh if
 # `conda` is not on the batch PATH.
-#SBATCH --account=sigbio_project19
-#SBATCH --partition=sigbio
+# Account and partition: set SBATCH_ACCOUNT and SBATCH_PARTITION (sbatch reads
+# them from the environment) or rely on the cluster's defaults.
 #SBATCH --job-name=evc3d-target
 #SBATCH --nodes=1
 #SBATCH --ntasks=1

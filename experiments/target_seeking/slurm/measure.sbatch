@@ -10,8 +10,8 @@
 # LABEL (e.g. implicitfast4, from rescore.py), the files are measure_LABEL.* and
 # summary_LABEL.txt, and MEASURE_OPTIONS (e.g. --verify-integrator
 # implicitfast) go to measure.py, so a re-score never overwrites the original.
-#SBATCH --account=sigbio_project19
-#SBATCH --partition=sigbio
+# Account and partition: set SBATCH_ACCOUNT and SBATCH_PARTITION (sbatch reads
+# them from the environment) or rely on the cluster's defaults.
 #SBATCH --job-name=evc3d-measure
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
