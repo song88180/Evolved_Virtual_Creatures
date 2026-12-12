@@ -31,8 +31,19 @@ slowly (2 to 8 cm/s) to reach targets 0.3 to 2.0 m away in 10 s.
   episodes; new targets every generation.
 - Fitness: time-averaged closure / 2.0 m, plus `light_response_weight` (0.10)
   x `pair_separation` / 2.0 m, minus energy (1e-7), angular speed (0.01),
-  volume, and a stillness penalty (`still_weight` 0.05 for ending within
-  0.2 m of the start). No per-body penalty.
+  volume, and a stillness penalty for stopping short of the target
+  (`still_weight` 0.05 x `stall_fraction`: after a 2 s grace period, the share
+  of steps moving slower than 0.005 m/s over 1 s before the target is first
+  reached). No per-body penalty. Until 2026-12-12 the stillness penalty was
+  for ending within 0.2 m of the start; that rule has been removed, so runs
+  made before then (every cluster experiment so far) cannot be reproduced
+  exactly with the current code (use a commit from before 2026-12-12).
+  Creatures learned to travel exactly 0.2 m and stop: most runs, swimming and
+  walking, sat for generations at 0.02 m/s (0.2 m per 10 s), and most
+  successful graph walkers dashed for 2-3 s and then stood still. In a local
+  walking test (8 seeds per mode, 60 x 60) the stall rule gave the fastest
+  walkers (0.10 m/s) but also more near-still failures (about 0.005 m/s);
+  success was graph 5/8 (old 5/8) and neural 6/8 (old 7/8).
 - `pair_separation`: how far apart the creature ends up for the two targets of
   an opposite pair. A creature that ignores its eyes scores 0 on it; it rewards
   any light-dependent movement and counters the pull toward barely moving.

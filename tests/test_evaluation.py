@@ -2064,13 +2064,11 @@ def test_target_task_penalizes_creatures_that_stay_put():
     from evc3d.evolution_tasks.swimming_target import fitness_callback, stillness_penalty
 
     config = SwimmingTargetEvaluationConfig()
-    assert stillness_penalty(config, 0.0) == pytest.approx(config.still_weight)
-    assert stillness_penalty(config, config.min_travel_distance / 2) == pytest.approx(
-        config.still_weight / 2
-    )
-    assert stillness_penalty(config, config.min_travel_distance) == 0.0
-    assert stillness_penalty(replace(config, still_weight=0.0), 0.0) == 0.0
-    assert stillness_penalty(replace(config, min_travel_distance=0.0), 0.0) == 0.0
+    assert config.stall_min_speed > 0.0
+    assert stillness_penalty(config, 1.0) == pytest.approx(config.still_weight)
+    assert stillness_penalty(config, 0.25) == pytest.approx(config.still_weight / 4)
+    assert stillness_penalty(config, 0.0) == 0.0
+    assert stillness_penalty(replace(config, still_weight=0.0), 1.0) == 0.0
 
     metrics = {
         name: 0.0 for name in (
@@ -2082,12 +2080,69 @@ def test_target_task_penalizes_creatures_that_stay_put():
             "target_reached_fraction",
         )
     }
-    metrics.update(actuator_count=0, body_count=1)
+    metrics.update(actuator_count=0, body_count=1, stall_fraction=1.0)
     still = fitness_callback(config, metrics, None)
     assert still.fitness == pytest.approx(-config.still_weight)
     assert still.stillness_penalty == pytest.approx(config.still_weight)
-    moved = fitness_callback(config, dict(metrics, origin_distance=1.0), None)
+    assert still.stall_fraction == 1.0
+    moved = fitness_callback(config, dict(metrics, stall_fraction=0.0), None)
     assert moved.fitness == pytest.approx(0.0) and moved.stillness_penalty == 0.0
+
+
+def _stall_fraction(path, horizontal=False, min_speed=0.01, grace=2.0, window=1.0):
+    """Run a _TargetTracker (target 1 m along x) along ``path(t)`` for 10 s."""
+    from evc3d.evaluation import _TargetTracker
+
+    model = mujoco.MjModel.from_xml_string(
+        '<mujoco><worldbody><site name="light_source" pos="1 0 0"/>'
+        "</worldbody></mujoco>"
+    )
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    tracker = _TargetTracker(
+        model, data, np.asarray(path(0.0)), 0.1, horizontal=horizontal,
+        stall_min_speed=min_speed, stall_grace_seconds=grace,
+        stall_window_seconds=window,
+    )
+    for step in range(1, 1001):
+        data.time = step * 0.01
+        tracker.update(data, np.asarray(path(data.time)))
+    return tracker.metrics()["stall_fraction"]
+
+
+def test_stall_fraction_counts_stopping_short_of_the_target():
+    # Standing still from the start: every counted step is a full stall.
+    assert _stall_fraction(lambda t: (0.0, 0.0, 0.0)) == pytest.approx(1.0)
+    # Moving steadily (here away from the target) at twice the threshold: none.
+    assert _stall_fraction(lambda t: (0.0, 0.02 * t, 0.0)) == 0.0
+    # Graded: half the threshold speed counts half.
+    assert _stall_fraction(lambda t: (0.0, 0.005 * t, 0.0)) == pytest.approx(0.5)
+    # A dash in the first second, then a stop short of the target: stalled
+    # from the end of the grace period on.
+    dash = lambda t: (0.5 * min(t, 1.0), 0.0, 0.0)
+    assert _stall_fraction(dash) == pytest.approx(1.0)
+    # Reaching the target, then resting there, is not stalling.
+    arrive = lambda t: (min(t, 0.95), 0.0, 0.0)
+    assert _stall_fraction(arrive) == 0.0
+    # Slow at first is free during the grace period: a creature that starts
+    # moving at 1 s is not penalized at all with a 2 s grace...
+    late = lambda t: (0.0, 0.05 * max(t - 1.0, 0.0), 0.0)
+    assert _stall_fraction(late) == 0.0
+    # ...but is without one (counting starts once a full window has passed).
+    assert _stall_fraction(late, grace=0.0) > 0.0
+    # Walkers: moving only up and down is standing still along the floor.
+    bob = lambda t: (0.0, 0.0, 0.05 * t)
+    assert _stall_fraction(bob) == 0.0
+    assert _stall_fraction(bob, horizontal=True) == pytest.approx(1.0)
+    # stall_min_speed 0 turns it off.
+    assert _stall_fraction(lambda t: (0.0, 0.0, 0.0), min_speed=0.0) == 0.0
+
+
+def test_stall_settings_are_validated():
+    with pytest.raises(ValueError, match="stall_min_speed"):
+        SwimmingTargetEvaluationConfig(stall_min_speed=-1.0)
+    with pytest.raises(ValueError, match="stall_window_seconds"):
+        WalkingTargetEvaluationConfig(stall_window_seconds=0.0)
 
 
 def test_target_task_rejects_negative_stillness_settings():
@@ -2118,7 +2173,10 @@ def test_light_response_term_rewards_separation_and_is_off_by_default():
             "target_reached_fraction",
         )
     }
-    metrics.update(actuator_count=0, body_count=1, origin_distance=1.0, pair_separation=1.0)
+    metrics.update(
+        actuator_count=0, body_count=1, origin_distance=1.0, pair_separation=1.0,
+        stall_fraction=0.0,
+    )
     config = SwimmingTargetEvaluationConfig()
     assert config.light_response_weight == 0.10  # on by default
     off = replace(config, light_response_weight=0.0)

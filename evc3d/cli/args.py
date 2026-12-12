@@ -238,7 +238,7 @@ def add_target_arguments(
     ``include_index`` adds --target-index, which picks the one target to show
     (``view``); scoring always runs every target.
     """
-    group = parser.add_argument_group("target (swimming_target only)")
+    group = parser.add_argument_group("target (swimming_target and walking_target only)")
     group.add_argument(
         "--target-episodes",
         type=int,
@@ -280,8 +280,38 @@ def add_target_arguments(
         type=float,
         default=None,
         help=(
-            "Penalty for ending an episode within the minimum travel distance "
-            "of the start; 0 turns it off. (default: task default, 0.05)"
+            "Penalty for stopping short of the target: still_weight times the "
+            "share of steps (after --stall-grace-seconds, before the target is "
+            "reached) on which the creature moved slower than --stall-min-speed; "
+            "0 turns it off. (default: task default, 0.05)"
+        ),
+    )
+    group.add_argument(
+        "--stall-min-speed",
+        type=float,
+        default=None,
+        help=(
+            "Speed in m/s, over --stall-window-seconds, below which a step "
+            "counts as stalled (graded: fully at a standstill); 0 turns the "
+            "stall penalty off. (default: task default, 0.005)"
+        ),
+    )
+    group.add_argument(
+        "--stall-grace-seconds",
+        type=float,
+        default=None,
+        help=(
+            "Seconds at the start of each episode, to get moving, with no "
+            "stall penalty. (default: task default, 2.0)"
+        ),
+    )
+    group.add_argument(
+        "--stall-window-seconds",
+        type=float,
+        default=None,
+        help=(
+            "Window in seconds over which the stall speed is measured (net "
+            "center-of-mass movement). (default: task default, 1.0)"
         ),
     )
     group.add_argument(

@@ -2860,7 +2860,7 @@
   },
   "evc3d.evolution_tasks.swimming_target": {
     "Overview": {
-      "Purpose": "Task module for `swimming_target`: swim to a light source placed at a random 3D position and stay there. Each genotype is scored on target_episodes targets in opposite pairs +r*v / -r*v around the starting center of mass (so a creature that ignores its eyes closes at most 0 on average), and the results are averaged. Fitness is closure_weight * mean_target_closure / max target distance minus control-energy, angular-speed and volume penalties (no per-body penalty and a lighter energy weight than other swimming tasks) and a stillness penalty for ending an episode within min_travel_distance of the start, where per step the creature has closed d0 - max(d, reach_radius) meters. Exports its config and result dataclasses, `target_offsets`, `stillness_penalty`, `place_light_source` (the environment's initialization callback), `fitness_callback`, `TASK_ENVIRONMENT`, and `TASK_DEFINITION`.",
+      "Purpose": "Task module for `swimming_target`: swim to a light source placed at a random 3D position and stay there. Each genotype is scored on target_episodes targets in opposite pairs +r*v / -r*v around the starting center of mass (so a creature that ignores its eyes closes at most 0 on average), and the results are averaged. Fitness is closure_weight * mean_target_closure / max target distance minus control-energy, angular-speed and volume penalties (no per-body penalty and a lighter energy weight than other swimming tasks) and a stillness penalty for stopping short of the target (still_weight * stall_fraction; see TargetConfig), where per step the creature has closed d0 - max(d, reach_radius) meters. Exports its config and result dataclasses, `target_offsets`, `stillness_penalty`, `place_light_source` (the environment's initialization callback), `fitness_callback`, `TASK_ENVIRONMENT`, and `TASK_DEFINITION`.",
       "Main_Use_Cases": [],
       "Related_Modules": [
         "evc3d.evolution_tasks",
@@ -2872,7 +2872,7 @@
       "SwimmingTargetEvaluationConfig": {
         "Purpose": "Frozen dataclass of simulation settings, target layout, and fitness weights for swimming_target.",
         "Constructor": {
-          "Signature": "SwimmingTargetEvaluationConfig(settle_seconds: float = 0.0, max_creature_height: float = 0.0, min_center_height_fraction: float = 0.0, initial_floor_contact_policy: str = 'allow', episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.0, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, min_travel_distance: float = 0.2, still_weight: float = 0.05, light_response_weight: float = 0.1, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
+          "Signature": "SwimmingTargetEvaluationConfig(settle_seconds: float = 0.0, max_creature_height: float = 0.0, min_center_height_fraction: float = 0.0, initial_floor_contact_policy: str = 'allow', episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.0, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, still_weight: float = 0.05, stall_min_speed: float = 0.005, stall_grace_seconds: float = 2.0, stall_window_seconds: float = 1.0, light_response_weight: float = 0.1, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
           "Parameters": {
             "settle_seconds": {
               "Type": "float",
@@ -2984,15 +2984,25 @@
               "Default": "0.01",
               "Description": "Mean angular-speed penalty weight."
             },
-            "min_travel_distance": {
-              "Type": "float",
-              "Default": "0.2",
-              "Description": "Distance in meters from the start below which an episode pays the stillness penalty (0 disables it)."
-            },
             "still_weight": {
               "Type": "float",
               "Default": "0.05",
-              "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
+              "Description": "Weight of the penalty for stopping short of the target: still_weight * stall_fraction (the share of steps, after stall_grace_seconds and before the target is first reached, on which the center of mass moved slower than stall_min_speed). A creature that never moves pays still_weight; one that keeps moving or rests at the light pays 0. 0 disables it."
+            },
+            "stall_min_speed": {
+              "Type": "float",
+              "Default": "0.005",
+              "Description": "Speed in m/s, measured as net center-of-mass movement over stall_window_seconds (along the floor for walkers), below which a step counts as stalled, graded from 1 at a standstill to 0 at this speed. 0.005 sits near the slowest moving generation-0 creatures of both target tasks. 0 turns the stall rule off."
+            },
+            "stall_grace_seconds": {
+              "Type": "float",
+              "Default": "2.0",
+              "Description": "Seconds at the start of each episode, to get moving, in which no step counts as stalled."
+            },
+            "stall_window_seconds": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "Window in seconds over which the stall speed is measured, so leg or body jitter does not count as moving. Counting starts at max(stall_grace_seconds, stall_window_seconds)."
             },
             "light_response_weight": {
               "Type": "float",
@@ -3040,13 +3050,21 @@
             "Type": "float",
             "Description": "Mean angular-speed penalty weight."
           },
-          "min_travel_distance": {
-            "Type": "float",
-            "Description": "Distance in meters from the start below which an episode pays the stillness penalty (0 disables it)."
-          },
           "still_weight": {
             "Type": "float",
-            "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
+            "Description": "Weight of the penalty for stopping short of the target: still_weight * stall_fraction (the share of steps, after stall_grace_seconds and before the target is first reached, on which the center of mass moved slower than stall_min_speed). A creature that never moves pays still_weight; one that keeps moving or rests at the light pays 0. 0 disables it."
+          },
+          "stall_min_speed": {
+            "Type": "float",
+            "Description": "Speed in m/s, measured as net center-of-mass movement over stall_window_seconds (along the floor for walkers), below which a step counts as stalled, graded from 1 at a standstill to 0 at this speed. 0.005 sits near the slowest moving generation-0 creatures of both target tasks. 0 turns the stall rule off."
+          },
+          "stall_grace_seconds": {
+            "Type": "float",
+            "Description": "Seconds at the start of each episode, to get moving, in which no step counts as stalled."
+          },
+          "stall_window_seconds": {
+            "Type": "float",
+            "Description": "Window in seconds over which the stall speed is measured, so leg or body jitter does not count as moving. Counting starts at max(stall_grace_seconds, stall_window_seconds)."
           },
           "light_response_weight": {
             "Type": "float",
@@ -3141,18 +3159,18 @@
         "Raises": []
       },
       "stillness_penalty": {
-        "Signature": "stillness_penalty(config: SwimmingTargetEvaluationConfig, travel: float) -> float",
-        "Purpose": "still_weight * max(0, 1 - travel / min_travel_distance): the penalty for an episode that ends travel meters from its start (0 when min_travel_distance is 0).",
+        "Signature": "stillness_penalty(config: TargetConfig, stall_fraction: float) -> float",
+        "Purpose": "still_weight * stall_fraction: the penalty for an episode that stopped short of the target.",
         "Parameters": {
           "config": {
-            "Type": "SwimmingTargetEvaluationConfig",
+            "Type": "TargetConfig",
             "Default": "required",
             "Description": "Task config."
           },
-          "travel": {
+          "stall_fraction": {
             "Type": "float",
             "Default": "required",
-            "Description": "Distance of the final center of mass from the start (origin_distance)."
+            "Description": "The episode's share of stalled steps (the stall_fraction metric), from 0 to 1."
           }
         },
         "Returns": {
@@ -3182,7 +3200,7 @@
       "TargetConfig": {
         "Purpose": "Frozen dataclass of target-task config fields. List it before the task's config base, e.g. class SwimmingTargetEvaluationConfig(TargetConfig, EvaluationConfig): the base's fields come first, and fields both define (body_count_weight, energy_weight, angular_speed_weight) keep their place with the defaults set here. Its __post_init__ validates the target fields after the base's.",
         "Constructor": {
-          "Signature": "TargetConfig(body_count_weight: float = 0.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, min_travel_distance: float = 0.2, still_weight: float = 0.05, light_response_weight: float = 0.1, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
+          "Signature": "TargetConfig(body_count_weight: float = 0.0, closure_weight: float = 1.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, still_weight: float = 0.05, stall_min_speed: float = 0.005, stall_grace_seconds: float = 2.0, stall_window_seconds: float = 1.0, light_response_weight: float = 0.1, target_episodes: int = 6, target_distance_range: Sequence[float] = (0.3, 2.0), target_seed: int = 0, target_index: int = 0, reach_radius: float = 0.1) -> None",
           "Parameters": {
             "body_count_weight": {
               "Type": "float",
@@ -3204,15 +3222,25 @@
               "Default": "0.01",
               "Description": "Mean angular-speed penalty weight."
             },
-            "min_travel_distance": {
-              "Type": "float",
-              "Default": "0.2",
-              "Description": "Distance in meters from the start below which an episode pays the stillness penalty (0 disables it)."
-            },
             "still_weight": {
               "Type": "float",
               "Default": "0.05",
-              "Description": "Stillness penalty for not moving at all, scaled down linearly to 0 at min_travel_distance; keeps evolution from settling on motionless creatures."
+              "Description": "Weight of the penalty for stopping short of the target: still_weight * stall_fraction (the share of steps, after stall_grace_seconds and before the target is first reached, on which the center of mass moved slower than stall_min_speed). A creature that never moves pays still_weight; one that keeps moving or rests at the light pays 0. 0 disables it."
+            },
+            "stall_min_speed": {
+              "Type": "float",
+              "Default": "0.005",
+              "Description": "Speed in m/s, measured as net center-of-mass movement over stall_window_seconds (along the floor for walkers), below which a step counts as stalled, graded from 1 at a standstill to 0 at this speed. 0.005 sits near the slowest moving generation-0 creatures of both target tasks. 0 turns the stall rule off."
+            },
+            "stall_grace_seconds": {
+              "Type": "float",
+              "Default": "2.0",
+              "Description": "Seconds at the start of each episode, to get moving, in which no step counts as stalled."
+            },
+            "stall_window_seconds": {
+              "Type": "float",
+              "Default": "1.0",
+              "Description": "Window in seconds over which the stall speed is measured, so leg or body jitter does not count as moving. Counting starts at max(stall_grace_seconds, stall_window_seconds)."
             },
             "light_response_weight": {
               "Type": "float",
@@ -3315,18 +3343,18 @@
         "Raises": []
       },
       "stillness_penalty": {
-        "Signature": "stillness_penalty(config: SwimmingTargetEvaluationConfig, travel: float) -> float",
-        "Purpose": "still_weight * max(0, 1 - travel / min_travel_distance): the penalty for an episode that ends travel meters from its start (0 when min_travel_distance is 0).",
+        "Signature": "stillness_penalty(config: TargetConfig, stall_fraction: float) -> float",
+        "Purpose": "still_weight * stall_fraction: the penalty for an episode that stopped short of the target.",
         "Parameters": {
           "config": {
-            "Type": "SwimmingTargetEvaluationConfig",
+            "Type": "TargetConfig",
             "Default": "required",
             "Description": "Task config."
           },
-          "travel": {
+          "stall_fraction": {
             "Type": "float",
             "Default": "required",
-            "Description": "Distance of the final center of mass from the start (origin_distance)."
+            "Description": "The episode's share of stalled steps (the stall_fraction metric), from 0 to 1."
           }
         },
         "Returns": {

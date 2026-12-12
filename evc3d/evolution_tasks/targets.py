@@ -16,7 +16,8 @@ at every step, so only a creature that uses its eyes can score above 0.
 
 This module holds what the tasks share: the config fields and their rules
 (``TargetConfig``, combined with each task's config base), the target layout,
-the light placement callback, the stillness penalty and the result fields.
+the light placement callback, the stillness penalty (its stall measurement
+runs in ``evaluation._TargetTracker``) and the result fields.
 Each task module keeps its own fitness expression.
 """
 
@@ -54,13 +55,25 @@ class TargetConfig:
     energy_weight: float = 1e-7
     angular_speed_weight: float = 0.01
     # Standing still would still tie the best a blind creature can do (0), and
-    # a creature whose motors mutate away can never come back. So an episode
-    # that ends within min_travel_distance of its start costs up to
-    # still_weight, scaled by how far short it fell. Gentle blind movement
-    # costs far less than that, so evolution keeps moving creatures, whose
-    # light-dependent variations it can then select. 0 disables it.
-    min_travel_distance: float = 0.2
+    # a creature whose motors mutate away can never come back. So stopping
+    # short of the target costs up to still_weight: after stall_grace_seconds
+    # (time to get going), every step on which the center of mass moved slower
+    # than stall_min_speed over the last stall_window_seconds, before the
+    # target is first reached, counts (graded: 1 at a standstill, 0 from
+    # stall_min_speed on), and the penalty is still_weight times the share of
+    # such steps (stall_fraction). Gentle blind movement escapes it, so
+    # evolution keeps moving creatures, whose light-dependent variations it can
+    # then select; a creature resting at the light is not penalized.
+    # stall_min_speed 0.005 sits near the slowest moving generation-0
+    # creatures of both target tasks. It replaced (December 2026) a rule that
+    # only charged episodes ending within 0.2 m of the start: creatures learned
+    # to travel just that far and stop (most runs plateaued at 0.2 m per 10 s,
+    # and successful graph walkers dashed for 2-3 s, then stood still).
+    # still_weight or stall_min_speed 0 disables it.
     still_weight: float = 0.05
+    stall_min_speed: float = 0.005
+    stall_grace_seconds: float = 2.0
+    stall_window_seconds: float = 1.0
     # Stepping stone toward steering: reward how far apart the creature ends
     # up in the two episodes of an opposite pair (pair_separation). A creature
     # that ignores its eyes does the same in both, so it earns 0; any
@@ -103,8 +116,16 @@ class TargetConfig:
             )
         if not 0 <= self.target_index < self.target_episodes:
             raise ValueError("target_index must be between 0 and target_episodes - 1")
-        if self.min_travel_distance < 0.0 or self.still_weight < 0.0:
-            raise ValueError("min_travel_distance and still_weight must be non-negative")
+        if (
+            self.still_weight < 0.0
+            or self.stall_min_speed < 0.0
+            or self.stall_grace_seconds < 0.0
+        ):
+            raise ValueError(
+                "still_weight, stall_min_speed and stall_grace_seconds must be non-negative"
+            )
+        if self.stall_window_seconds <= 0.0:
+            raise ValueError("stall_window_seconds must be greater than zero")
         if self.light_response_weight < 0.0:
             raise ValueError("light_response_weight must be non-negative")
 
@@ -166,11 +187,13 @@ def place_light_source(model, data, config: TargetConfig, planar: bool = False) 
     return None
 
 
-def stillness_penalty(config: TargetConfig, travel: float) -> float:
-    """Penalty for ending ``travel`` meters from the start (0 from min_travel_distance on)."""
-    if config.min_travel_distance <= 0.0:
-        return 0.0
-    return config.still_weight * max(0.0, 1.0 - travel / config.min_travel_distance)
+def stillness_penalty(config: TargetConfig, stall_fraction: float) -> float:
+    """Penalty for stopping short of the target: ``still_weight * stall_fraction``.
+
+    ``stall_fraction`` is the episode's share of stalled steps, from 0 to 1,
+    measured by ``evaluation._TargetTracker`` (see ``TargetConfig``).
+    """
+    return config.still_weight * stall_fraction
 
 
 # Printed by evc3d evaluate after each task's own fields.
@@ -181,6 +204,7 @@ TARGET_RESULT_FIELDS = (
     ResultField("Mean target closure", "mean_target_closure"),
     ResultField("Time within reach", "time_within_reach_fraction", ".3f"),
     ResultField("Targets reached", "target_reached_fraction", ".3f"),
+    ResultField("Stall fraction", "stall_fraction", ".3f"),
     ResultField("Stillness penalty", "stillness_penalty"),
     ResultField("Pair separation", "pair_separation"),
 )

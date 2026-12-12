@@ -10,8 +10,10 @@ fields and why a creature that ignores its eyes cannot score above 0.
 The fitness is the time-averaged closure divided by the largest target
 distance, plus ``light_response_weight`` times the pair separation (also
 divided by it), minus penalties for control energy, angular speed, height loss
-and volume, and minus a stillness penalty for ending an episode less than
-``min_travel_distance`` from where it started. The usual walking start rules
+and volume, and minus a stillness penalty for stopping short of the target
+(``stall_fraction``, measured along the floor; see ``TargetConfig``). Graph
+walkers often dashed for a few seconds and then stood still; this penalty
+pushes them to keep going. The usual walking start rules
 apply, and a creature whose center of mass drops below half its start height
 is disqualified.
 """
@@ -55,6 +57,7 @@ class WalkingTargetEvaluationResult(EvaluationResult):
     mean_target_closure: float
     time_within_reach_fraction: float
     target_reached_fraction: float
+    stall_fraction: float
     stillness_penalty: float
     pair_separation: float
     build_failed: bool = False
@@ -70,7 +73,7 @@ TASK_ENVIRONMENT = replace(
 
 
 def fitness_callback(config, metrics: dict, _passive_metrics: dict | None):
-    still = stillness_penalty(config, metrics["origin_distance"])
+    still = stillness_penalty(config, metrics["stall_fraction"])
     # Reported by evaluate_task, which compares the two episodes of each pair.
     separation = metrics.get("pair_separation", 0.0)
     fitness = (

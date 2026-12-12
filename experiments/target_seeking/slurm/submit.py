@@ -30,7 +30,9 @@ ROOT = Path("runs/target_seeking")
 # weight 0.10 and stillness penalty 0.05; evolve verifies the top creatures
 # (as many as the elites) with RK4 every generation by default since
 # 2026-12-10, so the variants below that ran before then pass
-# --no-verify-top to keep their meaning.
+# --no-verify-top to keep their meaning. Note: the variants that ran before
+# 2026-12-12 used an older stillness penalty (ending within 0.2 m of the
+# start) that no longer exists; re-running them now uses the stall penalty.
 NO_VERIFY = ["--no-verify-top"]
 VARIANTS = {
     "off": ["--light-response-weight", "0", *NO_VERIFY],

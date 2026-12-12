@@ -122,6 +122,9 @@ CONFIG_FIELD_OPTIONS = (
     "reach_radius",
     "light_response_weight",
     "still_weight",
+    "stall_min_speed",
+    "stall_grace_seconds",
+    "stall_window_seconds",
 )
 ENVIRONMENT_FIELD_OPTIONS = (
     "fluid_density",

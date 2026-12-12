@@ -1063,6 +1063,16 @@ def test_target_options_reach_the_task_config():
     assert (config.target_seed, config.reach_radius) == (9, 0.2)
     view_args = cli.parse_args(["view", "--task", "swimming_target", "--target-index", "3"])
     assert resolve_task_definition(view_args).config.target_index == 3
+    stall_args = cli.parse_args([
+        "evaluate", "--task", "walking_target", "--still-weight", "0.1",
+        "--stall-min-speed", "0.01", "--stall-grace-seconds", "1.5",
+        "--stall-window-seconds", "0.5",
+    ])
+    stall = resolve_task_definition(stall_args).config
+    assert (
+        stall.still_weight, stall.stall_min_speed,
+        stall.stall_grace_seconds, stall.stall_window_seconds,
+    ) == (0.1, 0.01, 1.5, 0.5)
 
 
 def test_invalid_target_options_are_usage_errors(capsys):

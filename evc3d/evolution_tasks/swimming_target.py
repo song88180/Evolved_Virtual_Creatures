@@ -8,9 +8,10 @@ why a creature that ignores its eyes cannot score above 0).
 The fitness is the time-averaged closure divided by the largest target
 distance, plus ``light_response_weight`` times the pair separation (also
 divided by it), minus penalties for control energy, angular speed and volume
-(lighter than other swimming tasks), and minus a stillness penalty for ending
-an episode less than ``min_travel_distance`` from where it started. Arriving
-early and staying at the target score best; the episode never ends early.
+(lighter than other swimming tasks), and minus a stillness penalty for
+stopping short of the target (``stall_fraction``, see ``TargetConfig``).
+Arriving early and staying at the target score best; the episode never ends
+early.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ class SwimmingTargetEvaluationResult(EvaluationResult):
     mean_target_closure: float
     time_within_reach_fraction: float
     target_reached_fraction: float
+    stall_fraction: float
     stillness_penalty: float
     pair_separation: float
     build_failed: bool = False
@@ -68,7 +70,7 @@ TASK_ENVIRONMENT = EnvironmentFamily(
 
 
 def fitness_callback(config, metrics: dict, _passive_metrics: dict | None):
-    still = stillness_penalty(config, metrics["origin_distance"])
+    still = stillness_penalty(config, metrics["stall_fraction"])
     # Reported by evaluate_task, which compares the two episodes of each pair.
     separation = metrics.get("pair_separation", 0.0)
     fitness = (
