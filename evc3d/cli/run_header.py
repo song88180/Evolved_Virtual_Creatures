@@ -129,6 +129,11 @@ def format_run_header(
         ),
         _row("Workers", f"{worker_count} processes"),
         _row("Verification", _verification_policy(args)),
+        _row("Eye evolution", "on" if args.eye_evolution else "off"),
+    ]
+    if hasattr(config, "target_seed"):
+        lines.append(_row("Targets", _target_policy(args)))
+    lines += [
         "",
         _section("Output"),
         _row("Checkpoints", _checkpoint_policy(args)),
@@ -146,6 +151,19 @@ def _verification_policy(args: argparse.Namespace) -> str:
         f"top {verify_top} re-scored with {args.verify_integrator}, "
         f"{args.verify_substeps} substeps per control step"
     )
+
+
+def _target_policy(args: argparse.Namespace) -> str:
+    policy = (
+        "fixed for the whole run (--target-seed)"
+        if args.target_resample == "fixed"
+        else "new positions every generation"
+    )
+    schedule = getattr(args, "light_response_schedule", None)
+    if schedule is not None:
+        start, end = schedule
+        policy += f"; light-response weight {start:g} -> {end:g} over {args.generations} generations"
+    return policy
 
 
 def _task_specific_fields(config: Any) -> list[str]:

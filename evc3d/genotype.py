@@ -67,6 +67,8 @@ class Genotype(GenotypeMutationMixin):
                 f"Unknown control mode {self.control_mode!r}; expected one of "
                 f"{valid_modes}"
             )
+        if self.root in self.nodes and self.nodes[self.root].part == "eye":
+            raise ValueError("The root node cannot be an eye")
         self.validate_node_names()
         self.validate_connection_names()
         self.validate_references()

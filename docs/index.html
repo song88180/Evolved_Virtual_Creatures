@@ -168,7 +168,11 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                 The recipe layer. It stores reusable node genes, connection
                 genes, Euler body orientations, a global controller mode,
                 controller parameters, and archived genetic material used by
-                topology mutations.
+                topology mutations. A node gene's <code>part</code> is
+                <code>body</code> or <code>eye</code>: eyes are spheres that sense a
+                light source's intensity, azimuth, and elevation in their own frame,
+                for graph brains (<code>light</code>, <code>lightaz</code>,
+                <code>lightel</code> sources) and neural networks alike.
               </p>
             </section>
             <section>
@@ -186,7 +190,11 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                 <code>swimming_x</code> and <code>walking_x</code> reward forward speed. <code>swimming_away</code>
                 and <code>walking_away</code> reward average speed away from the starting point. <code>flying_x</code>
                 and <code>flying_away</code> start above the floor, reward horizontal speed,
-                penalize height loss and early ground contact, and give a bonus for avoiding ground contact. All tasks
+                penalize height loss and early ground contact, and give a bonus for avoiding ground contact.
+                <code>swimming_target</code> (and <code>walking_target</code>, on a ring at the walker's height) puts a light source at a random position: the creature must
+                sense it with eye parts, swim to it, and stay there (each genotype is scored on several targets in
+                opposite pairs, so a creature that ignores its eyes cannot score above zero; a creature that
+                stops short of the target pays a stillness penalty). All tasks
                 apply task-specific physics and penalties for inefficient or unstable movement. Optional
                 self-collision includes non-parent body pairs while MuJoCo filters
                 direct parent-child pairs. <code>--disallow-collision</code> enables
@@ -219,7 +227,7 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                 <tr>
                   <td><code>evc3d mutate</code></td>
                   <td>Write a randomly mutated copy of a genotype.</td>
-                  <td><code>--genotype</code>, <code>--output</code> (required), <code>--mutations</code>, <code>--seed</code>, <code>--allow-slide-joint</code>.</td>
+                  <td><code>--genotype</code>, <code>--output</code> (required), <code>--mutations</code>, <code>--seed</code>, <code>--allow-slide-joint</code>, <code>--eye-evolution</code>.</td>
                 </tr>
                 <tr>
                   <td><code>evc3d build</code></td>
@@ -228,18 +236,18 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                 </tr>
                 <tr>
                   <td><code>evc3d evaluate</code></td>
-                  <td>Score one genotype on the selected swimming or walking task variant.</td>
-                  <td><code>--task</code> (<code>swimming_x</code>, <code>swimming_away</code>, <code>walking_x</code>, <code>walking_away</code>, <code>flying_x</code>, <code>flying_away</code>), <code>--genotype</code>, <code>--episode-seconds</code>, <code>--body-count-weight</code>, <code>--self-collision</code>, <code>--disallow-collision</code>.</td>
+                  <td>Score one genotype on the selected swimming, walking, or flying task variant.</td>
+                  <td><code>--task</code> (<code>swimming_x</code>, <code>swimming_away</code>, <code>swimming_target</code>, <code>walking_x</code>, <code>walking_away</code>, <code>walking_target</code>, <code>flying_x</code>, <code>flying_away</code>), <code>--genotype</code>, <code>--episode-seconds</code>, <code>--body-count-weight</code>, <code>--self-collision</code>, <code>--disallow-collision</code>; for the target tasks, <code>--target-episodes</code>, <code>--target-distance-range</code>, <code>--target-seed</code>, <code>--reach-radius</code>.</td>
                 </tr>
                 <tr>
                   <td><code>evc3d view</code></td>
                   <td>Watch a genotype perform its task in an interactive MuJoCo window (until closed), or record it to MP4.</td>
-                  <td><code>--task</code>, <code>--genotype</code>, <code>--track-root</code>, <code>--speed</code>, <code>--mp4</code> with <code>--episode-seconds</code>, <code>--fps</code>, <code>--width</code>, <code>--height</code>, <code>--camera-circle-around</code>.</td>
+                  <td><code>--task</code>, <code>--genotype</code>, <code>--track-root</code>, <code>--speed</code>, <code>--target-index</code> (which <code>swimming_target</code> target to show), <code>--mp4</code> with <code>--episode-seconds</code>, <code>--fps</code>, <code>--width</code>, <code>--height</code>, <code>--camera-circle-around</code>.</td>
                 </tr>
                 <tr>
                   <td><code>evc3d evolve</code></td>
                   <td>Run population-based mutation search for the selected task.</td>
-                  <td><code>--task</code>, <code>--population-size</code>, <code>--generations</code>, <code>--elite-count</code>, <code>--self-collision</code>, <code>--disallow-collision</code>, <code>--allow-slide-joint</code>, <code>--seed</code>, <code>--title</code>, <code>--max-body-count</code>. Prints a settings summary before generation 0 and saves it as <code>run_info.txt</code>.</td>
+                  <td><code>--task</code>, <code>--population-size</code>, <code>--generations</code>, <code>--elite-count</code>, <code>--self-collision</code>, <code>--disallow-collision</code>, <code>--allow-slide-joint</code>, <code>--eye-evolution</code>/<code>--no-eye-evolution</code> (default: on only for <code>swimming_target</code>), <code>--target-resample</code> (<code>generation</code> or <code>fixed</code>), <code>--verify-top N</code> (on by default: each generation the best <code>--elite-count</code> creatures are re-scored with finer RK4 physics, so integration-error exploits cannot win; <code>--no-verify-top</code> turns it off), <code>--seed</code>, <code>--title</code>, <code>--max-body-count</code>. Prints a settings summary before generation 0 and saves it as <code>run_info.txt</code>.</td>
                 </tr>
               </tbody>
             </table>

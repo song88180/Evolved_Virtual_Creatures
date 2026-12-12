@@ -12,6 +12,7 @@ from .args import (
     HelpFormatter,
     add_environment_arguments,
     add_genotype_argument,
+    add_target_arguments,
     add_scoring_arguments,
     resolve_task_definition,
     validate_task_options,
@@ -34,6 +35,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     add_genotype_argument(parser, "Genotype JSON path.")
     add_environment_arguments(parser, "Locomotion task to evaluate.")
     add_scoring_arguments(parser, "Measured episode duration in seconds.")
+    add_target_arguments(parser)
     return parser
 
 

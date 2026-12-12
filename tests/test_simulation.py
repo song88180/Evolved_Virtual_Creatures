@@ -123,3 +123,28 @@ def test_floor_clearance_without_free_root_joint_reports_reason():
     )
 
     assert failure == "walking_x creature has no free root joint."
+
+
+
+def test_settled_callback_runs_after_settling_and_before_the_episode_starts():
+    from dataclasses import replace as replace_dataclass
+
+    from evc3d.simulation import start_episode
+    from helpers import make_definition, placed_walker
+
+    definition = make_definition("walking_away", settle_seconds=0.2)
+    seen = []
+
+    def settled(model, data, config):
+        seen.append(float(data.time))
+        return None
+
+    environment = replace_dataclass(definition.environment, settled_callback=settled)
+    model, data = placed_walker(definition)
+    assert start_episode(model, data, definition.config, environment) is None
+    assert seen and seen[0] >= 0.2 - 1e-9  # called once settling is done
+    assert data.time == 0.0  # and the episode then starts from zero
+
+    environment = replace_dataclass(environment, settled_callback=lambda *_: "no target")
+    model, data = placed_walker(definition)
+    assert start_episode(model, data, definition.config, environment) == "no target"

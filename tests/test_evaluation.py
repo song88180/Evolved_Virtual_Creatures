@@ -60,6 +60,18 @@ from evc3d.evolution_tasks.swimming_away import (
     fitness_callback as swimming_away_fitness,
     TASK_ENVIRONMENT as SWIMMING_AWAY_ENVIRONMENT,
 )
+from evc3d.evolution_tasks.swimming_target import (
+    SwimmingTargetEvaluationConfig,
+    SwimmingTargetEvaluationResult,
+    TASK_ENVIRONMENT as SWIMMING_TARGET_ENVIRONMENT,
+    fitness_callback as swimming_target_fitness,
+)
+from evc3d.evolution_tasks.walking_target import (
+    WalkingTargetEvaluationConfig,
+    WalkingTargetEvaluationResult,
+    TASK_ENVIRONMENT as WALKING_TARGET_ENVIRONMENT,
+    fitness_callback as walking_target_fitness,
+)
 from evc3d.evolution_tasks.swimming_x import (
     SwimmingEvaluationConfig,
     SwimmingEvaluationResult,
@@ -200,6 +212,12 @@ def test_task_registry_covers_every_task_and_config():
             swimming_away_fitness,
             SWIMMING_AWAY_ENVIRONMENT,
         ),
+        "swimming_target": (
+            SwimmingTargetEvaluationConfig,
+            SwimmingTargetEvaluationResult,
+            swimming_target_fitness,
+            SWIMMING_TARGET_ENVIRONMENT,
+        ),
         "walking_x": (
             WalkingEvaluationConfig,
             WalkingEvaluationResult,
@@ -211,6 +229,12 @@ def test_task_registry_covers_every_task_and_config():
             WalkingAwayEvaluationResult,
             walking_away_fitness,
             WALKING_AWAY_ENVIRONMENT,
+        ),
+        "walking_target": (
+            WalkingTargetEvaluationConfig,
+            WalkingTargetEvaluationResult,
+            walking_target_fitness,
+            WALKING_TARGET_ENVIRONMENT,
         ),
         "flying_x": (
             FlyingEvaluationConfig,
@@ -253,7 +277,8 @@ def test_evaluation_module_lazily_loads_builtin_tasks():
         "from evc3d.evolution_tasks import shared; "
         "assert not shared.TASK_REGISTRY; "
         "assert tasks.task_names() == "
-        "('swimming_x', 'swimming_away', 'walking_x', 'walking_away', "
+        "('swimming_x', 'swimming_away', 'swimming_target', 'walking_x', "
+        "'walking_away', 'walking_target', "
         "'flying_x', 'flying_away')"
     )
     subprocess.run([sys.executable, "-c", script], check=True)
@@ -275,8 +300,10 @@ def test_evolution_tasks_package_import_has_no_registration_side_effect():
     (
         "swimming_x",
         "swimming_away",
+        "swimming_target",
         "walking_x",
         "walking_away",
+        "walking_target",
         "flying_x",
         "flying_away",
     ),
@@ -654,6 +681,7 @@ def test_controlled_episode_can_measure_horizontal_origin_distance():
     class Builder:
         actuator_controllers = []
         brain_spec = None
+        eyes = []
 
     data = mujoco.MjData(model)
     data.qvel[:3] = (3.0, 4.0, 12.0)
@@ -696,6 +724,7 @@ def test_controlled_episode_reports_drift_speeds(monkeypatch):
     class Builder:
         actuator_controllers = []
         brain_spec = None
+        eyes = []
 
     centers = iter([np.array((0.0, 0.0, 0.0)), np.array((0.0, 8.0, 12.0))])
     monkeypatch.setattr(
@@ -736,6 +765,7 @@ def test_controlled_episode_initializes_center_of_mass_before_scoring():
     class Builder:
         actuator_controllers = []
         brain_spec = None
+        eyes = []
 
     metrics = _run_episode(
         model,
@@ -770,6 +800,7 @@ def test_controlled_episode_uses_center_of_mass_for_distance(monkeypatch):
     class Builder:
         actuator_controllers = []
         brain_spec = None
+        eyes = []
 
     centers = iter([
         np.array((1.0, 2.0, 3.0)),
@@ -826,6 +857,7 @@ def test_controlled_episode_penalizes_center_of_mass_height_loss(monkeypatch):
     class Builder:
         actuator_controllers = []
         brain_spec = None
+        eyes = []
 
     centers = iter([np.array((0.0, 0.0, 2.0)), np.array((0.0, 0.0, 1.25))])
     monkeypatch.setattr(
@@ -869,6 +901,7 @@ def test_controlled_episode_rejects_large_center_of_mass_drop(monkeypatch):
     class Builder:
         actuator_controllers = []
         brain_spec = None
+        eyes = []
 
     centers = iter([np.array((0.0, 0.0, 2.0)), np.array((0.0, 0.0, 0.9))])
     monkeypatch.setattr(
@@ -1079,6 +1112,7 @@ def test_flying_precontact_speed_uses_center_of_mass(monkeypatch):
     class Builder:
         actuator_controllers = []
         brain_spec = None
+        eyes = []
 
     centers = iter([
         np.array((0.0, 0.0, 10.0)),
@@ -1914,3 +1948,301 @@ def test_environment_rejects_bad_integration_settings(overrides):
 
     with pytest.raises(ValueError):
         EnvironmentFamily(**overrides)
+
+
+# --- swimming_target ---------------------------------------------------------
+
+
+def test_target_offsets_are_seeded_opposite_pairs_within_range():
+    from evc3d.evolution_tasks.swimming_target import target_offsets
+
+    offsets = target_offsets(seed=7, episodes=6, distance_range=(0.5, 1.5))
+    assert len(offsets) == 6
+    for plus, minus in zip(offsets[::2], offsets[1::2]):
+        np.testing.assert_allclose(plus, -minus)
+        assert 0.5 <= np.linalg.norm(plus) <= 1.5
+    np.testing.assert_allclose(offsets, target_offsets(7, 6, (0.5, 1.5)))
+    assert not np.allclose(offsets[0], target_offsets(8, 6, (0.5, 1.5))[0])
+    # Directions cover 3D, not just a plane.
+    assert any(abs(offset[2]) > 0.05 for offset in offsets)
+
+
+@pytest.mark.parametrize(
+    "overrides, message",
+    (
+        ({"target_episodes": 3}, "even integer"),
+        ({"target_episodes": 0}, "even integer"),
+        ({"target_distance_range": (0.05, 1.0)}, "reach_radius < MIN"),
+        ({"target_distance_range": (1.0, 0.5)}, "reach_radius < MIN"),
+        ({"target_index": 6}, "target_index"),
+        ({"reach_radius": -0.1}, "reach_radius"),
+    ),
+)
+def test_target_config_rejects_invalid_settings(overrides, message):
+    with pytest.raises(ValueError, match=message):
+        SwimmingTargetEvaluationConfig(**overrides)
+
+
+def test_target_config_stores_the_distance_range_as_a_tuple():
+    config = SwimmingTargetEvaluationConfig(target_distance_range=[0.4, 1.2])
+    assert config.target_distance_range == (0.4, 1.2)
+
+
+@pytest.mark.parametrize(
+    "path",
+    (
+        "examples/example_genotype_neural.json",
+        "examples/example_genotype_graph.json",
+        "examples/swimmer_eye_graph.json",
+    ),
+)
+def test_creatures_that_ignore_their_eyes_cannot_close_on_targets(path):
+    # Opposite target pairs: |p - t| + |p + t| >= 2|t| for any path p, so a
+    # creature whose motion does not depend on the light closes <= 0 on average.
+    result = evaluate_task(
+        load_genotype_from_json(path), task_definition("swimming_target")
+    )
+    assert not result.build_failed and not result.disqualified
+    assert result.mean_target_closure <= 1e-9
+    assert result.fitness < 0.0
+
+
+def test_target_task_scores_every_target_and_averages_the_metrics():
+    from evc3d.evolution_tasks.swimming_target import target_offsets
+
+    genotype = load_genotype_from_json("examples/swimmer_eye_graph.json")
+    definition = task_definition("swimming_target")
+    config = replace(definition.config, target_seed=11, target_episodes=4)
+    result = evaluate_task(genotype, definition, config=config)
+    offsets = target_offsets(11, 4, config.target_distance_range)
+    distances = [np.linalg.norm(offset) for offset in offsets]
+    assert result.initial_target_distance == pytest.approx(np.mean(distances))
+
+    model, _, builder = evaluation._build_model(genotype, definition)
+    per_target = [
+        evaluation._score_episode(
+            model,
+            mujoco.MjData(model),
+            builder,
+            definition,
+            replace(config, target_index=index),
+        )
+        for index in range(4)
+    ]
+    assert result.fitness == pytest.approx(np.mean([r.fitness for r in per_target]))
+    assert result.body_count == per_target[0].body_count
+
+
+def test_target_tracker_measures_closure_and_time_at_the_target():
+    model = mujoco.MjModel.from_xml_string(
+        '<mujoco><worldbody><site name="light_source" pos="1 0 0"/>'
+        '<body><freejoint/><geom size="0.1"/></body></worldbody></mujoco>'
+    )
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    tracker = evaluation._TargetTracker(model, data, np.zeros(3), reach_radius=0.1)
+    for x in (0.5, 0.95, 1.0):
+        tracker.update(data, np.array((x, 0.0, 0.0)))
+    metrics = tracker.metrics()
+    assert metrics["initial_target_distance"] == pytest.approx(1.0)
+    assert metrics["final_target_distance"] == pytest.approx(0.0)
+    assert metrics["min_target_distance"] == pytest.approx(0.0)
+    # Closed 0.5, then 0.9 twice: within reach counts as at the target.
+    assert metrics["mean_target_closure"] == pytest.approx((0.5 + 0.9 + 0.9) / 3)
+    assert metrics["time_within_reach_fraction"] == pytest.approx(2 / 3)
+    assert metrics["target_reached_fraction"] == 1.0
+
+
+def test_one_eyed_genotype_runs_on_both_swimming_tasks():
+    genotype = load_genotype_from_json("examples/swimmer_eye_neural.json")
+    for task in ("swimming_target", "swimming_away"):
+        result = evaluate_task(genotype, task_definition(task))
+        assert not result.build_failed and not result.disqualified
+
+
+def test_target_task_penalizes_creatures_that_stay_put():
+    from evc3d.evolution_tasks.swimming_target import fitness_callback, stillness_penalty
+
+    config = SwimmingTargetEvaluationConfig()
+    assert config.stall_min_speed > 0.0
+    assert stillness_penalty(config, 1.0) == pytest.approx(config.still_weight)
+    assert stillness_penalty(config, 0.25) == pytest.approx(config.still_weight / 4)
+    assert stillness_penalty(config, 0.0) == 0.0
+    assert stillness_penalty(replace(config, still_weight=0.0), 1.0) == 0.0
+
+    metrics = {
+        name: 0.0 for name in (
+            "origin_distance", "average_origin_speed", "forward_distance",
+            "average_forward_speed", "sideways_drift_speed", "control_energy",
+            "mean_angular_speed", "simulated_seconds", "total_volume",
+            "vertical_drift_speed", "initial_target_distance", "final_target_distance",
+            "min_target_distance", "mean_target_closure", "time_within_reach_fraction",
+            "target_reached_fraction",
+        )
+    }
+    metrics.update(actuator_count=0, body_count=1, stall_fraction=1.0)
+    still = fitness_callback(config, metrics, None)
+    assert still.fitness == pytest.approx(-config.still_weight)
+    assert still.stillness_penalty == pytest.approx(config.still_weight)
+    assert still.stall_fraction == 1.0
+    moved = fitness_callback(config, dict(metrics, stall_fraction=0.0), None)
+    assert moved.fitness == pytest.approx(0.0) and moved.stillness_penalty == 0.0
+
+
+def _stall_fraction(path, horizontal=False, min_speed=0.01, grace=2.0, window=1.0):
+    """Run a _TargetTracker (target 1 m along x) along ``path(t)`` for 10 s."""
+    from evc3d.evaluation import _TargetTracker
+
+    model = mujoco.MjModel.from_xml_string(
+        '<mujoco><worldbody><site name="light_source" pos="1 0 0"/>'
+        "</worldbody></mujoco>"
+    )
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    tracker = _TargetTracker(
+        model, data, np.asarray(path(0.0)), 0.1, horizontal=horizontal,
+        stall_min_speed=min_speed, stall_grace_seconds=grace,
+        stall_window_seconds=window,
+    )
+    for step in range(1, 1001):
+        data.time = step * 0.01
+        tracker.update(data, np.asarray(path(data.time)))
+    return tracker.metrics()["stall_fraction"]
+
+
+def test_stall_fraction_counts_stopping_short_of_the_target():
+    # Standing still from the start: every counted step is a full stall.
+    assert _stall_fraction(lambda t: (0.0, 0.0, 0.0)) == pytest.approx(1.0)
+    # Moving steadily (here away from the target) at twice the threshold: none.
+    assert _stall_fraction(lambda t: (0.0, 0.02 * t, 0.0)) == 0.0
+    # Graded: half the threshold speed counts half.
+    assert _stall_fraction(lambda t: (0.0, 0.005 * t, 0.0)) == pytest.approx(0.5)
+    # A dash in the first second, then a stop short of the target: stalled
+    # from the end of the grace period on.
+    dash = lambda t: (0.5 * min(t, 1.0), 0.0, 0.0)
+    assert _stall_fraction(dash) == pytest.approx(1.0)
+    # Reaching the target, then resting there, is not stalling.
+    arrive = lambda t: (min(t, 0.95), 0.0, 0.0)
+    assert _stall_fraction(arrive) == 0.0
+    # Slow at first is free during the grace period: a creature that starts
+    # moving at 1 s is not penalized at all with a 2 s grace...
+    late = lambda t: (0.0, 0.05 * max(t - 1.0, 0.0), 0.0)
+    assert _stall_fraction(late) == 0.0
+    # ...but is without one (counting starts once a full window has passed).
+    assert _stall_fraction(late, grace=0.0) > 0.0
+    # Walkers: moving only up and down is standing still along the floor.
+    bob = lambda t: (0.0, 0.0, 0.05 * t)
+    assert _stall_fraction(bob) == 0.0
+    assert _stall_fraction(bob, horizontal=True) == pytest.approx(1.0)
+    # stall_min_speed 0 turns it off.
+    assert _stall_fraction(lambda t: (0.0, 0.0, 0.0), min_speed=0.0) == 0.0
+
+
+def test_stall_settings_are_validated():
+    with pytest.raises(ValueError, match="stall_min_speed"):
+        SwimmingTargetEvaluationConfig(stall_min_speed=-1.0)
+    with pytest.raises(ValueError, match="stall_window_seconds"):
+        WalkingTargetEvaluationConfig(stall_window_seconds=0.0)
+
+
+def test_target_task_rejects_negative_stillness_settings():
+    with pytest.raises(ValueError, match="still_weight"):
+        SwimmingTargetEvaluationConfig(still_weight=-1.0)
+
+
+def test_pair_separation_measures_how_differently_a_creature_answers_opposite_targets():
+    definition = task_definition("swimming_target")
+    blind = load_genotype_from_json("examples/example_genotype_graph.json")
+    result = evaluate_task(blind, definition)
+    # The same movement for both targets of a pair: no separation.
+    assert result.pair_separation == pytest.approx(0.0, abs=1e-9)
+    weighted = replace(definition.config, light_response_weight=0.25)
+    assert evaluate_task(blind, definition, config=weighted).fitness == pytest.approx(result.fitness)
+
+
+def test_light_response_term_rewards_separation_and_is_off_by_default():
+    from evc3d.evolution_tasks.swimming_target import fitness_callback
+
+    metrics = {
+        name: 0.0 for name in (
+            "origin_distance", "average_origin_speed", "forward_distance",
+            "average_forward_speed", "sideways_drift_speed", "control_energy",
+            "mean_angular_speed", "simulated_seconds", "total_volume",
+            "vertical_drift_speed", "initial_target_distance", "final_target_distance",
+            "min_target_distance", "mean_target_closure", "time_within_reach_fraction",
+            "target_reached_fraction",
+        )
+    }
+    metrics.update(
+        actuator_count=0, body_count=1, origin_distance=1.0, pair_separation=1.0,
+        stall_fraction=0.0,
+    )
+    config = SwimmingTargetEvaluationConfig()
+    assert config.light_response_weight == 0.10  # on by default
+    off = replace(config, light_response_weight=0.0)
+    assert fitness_callback(off, metrics, None).fitness == pytest.approx(0.0)
+    weighted = replace(config, light_response_weight=0.25)
+    expected = 0.25 * 1.0 / config.target_distance_range[1]
+    assert fitness_callback(weighted, metrics, None).fitness == pytest.approx(expected)
+    with pytest.raises(ValueError, match="light_response_weight"):
+        SwimmingTargetEvaluationConfig(light_response_weight=-1.0)
+
+
+
+# --- walking_target ----------------------------------------------------------
+
+
+def test_planar_target_offsets_are_horizontal_opposite_pairs():
+    from evc3d.evolution_tasks.targets import target_offsets
+
+    offsets = target_offsets(seed=3, episodes=8, distance_range=(0.5, 1.5), planar=True)
+    for plus, minus in zip(offsets[::2], offsets[1::2]):
+        np.testing.assert_allclose(plus, -minus)
+        assert plus[2] == 0.0
+        assert 0.5 <= np.linalg.norm(plus) <= 1.5
+    np.testing.assert_allclose(offsets, target_offsets(3, 8, (0.5, 1.5), planar=True))
+
+
+def test_walking_targets_are_placed_on_a_ring_once_the_creature_has_settled():
+    from evc3d.evolution_tasks.targets import target_offsets
+    from evc3d.simulation import start_episode
+
+    definition = task_definition("walking_target")
+    genotype = load_genotype_from_json("examples/walker_eye_graph.json")
+    model, data, _ = evaluation._build_model(genotype, definition)
+    config = replace(definition.config, target_index=3)
+    assert start_episode(model, data, config, definition.environment) is None
+    assert data.time == 0.0
+    center = evaluation._creature_center_of_mass(model, data)
+    expected = target_offsets(0, 6, config.target_distance_range, planar=True)[3]
+    np.testing.assert_allclose(data.site_xpos[0] - center, expected, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    "path", ("examples/example_genotype.json", "examples/walker_eye_graph.json")
+)
+def test_walkers_that_ignore_their_eyes_cannot_close_on_targets(path):
+    result = evaluate_task(load_genotype_from_json(path), task_definition("walking_target"))
+    assert not result.build_failed and not result.disqualified
+    assert result.mean_target_closure <= 1e-9
+    assert result.pair_separation == pytest.approx(0.0, abs=1e-9)
+
+
+def test_target_tracker_can_ignore_height():
+    model = mujoco.MjModel.from_xml_string(
+        '<mujoco><worldbody><site name="light_source" pos="1 0 5"/>'
+        '<body><freejoint/><geom size="0.1"/></body></worldbody></mujoco>'
+    )
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    flat = evaluation._TargetTracker(model, data, np.zeros(3), 0.1, horizontal=True)
+    full = evaluation._TargetTracker(model, data, np.zeros(3), 0.1)
+    assert flat.initial_distance == pytest.approx(1.0)
+    assert full.initial_distance == pytest.approx(math.sqrt(26.0))
+
+
+def test_one_eyed_genotype_runs_on_both_walking_tasks():
+    genotype = load_genotype_from_json("examples/swimmer_eye_neural.json")
+    for task in ("walking_target", "walking_away"):
+        result = evaluate_task(genotype, task_definition(task))
+        assert not result.build_failed and not result.disqualified

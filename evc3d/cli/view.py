@@ -12,6 +12,7 @@ from .args import (
     HelpFormatter,
     add_environment_arguments,
     add_genotype_argument,
+    add_target_arguments,
     resolve_task_definition,
     validate_task_options,
 )
@@ -51,6 +52,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         "Task whose environment the creature is shown in.",
         physics_substeps_default=DEFAULT_VIEW_PHYSICS_SUBSTEPS,
     )
+    add_target_arguments(parser, include_index=True)
 
     group = parser.add_argument_group("display")
     group.add_argument(

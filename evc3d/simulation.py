@@ -31,7 +31,8 @@ def start_episode(
     """Prepare the episode start; return a failure reason, or None.
 
     Places the creature (``place_creature``), runs ``start_check`` on the placed
-    state if given, settles (``settle_model``), and resets time to zero.
+    state if given, settles (``settle_model``), runs the environment's
+    ``settled_callback`` if any, and resets time to zero.
     Scoring passes its start rules as ``start_check``; viewing passes none, so
     any buildable creature starts from the same state the scored episode does.
     ``start_check`` must only read the state.
@@ -44,9 +45,19 @@ def start_episode(
         if failure is not None:
             return failure
     failure = settle_model(model, data, config)
-    if failure is None:
-        data.time = 0.0
-    return failure
+    if failure is not None:
+        return failure
+    callback = environment.settled_callback
+    if callback is not None:
+        # Positions derived from the state (body frames, centers of mass) lag
+        # one step behind after mj_step; bring them up to date first.
+        mujoco.mj_forward(model, data)
+        failure = callback(model, data, config)
+        if failure is not None:
+            return failure
+        mujoco.mj_forward(model, data)
+    data.time = 0.0
+    return None
 
 
 def copy_simulation_state(

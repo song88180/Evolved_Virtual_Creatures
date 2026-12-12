@@ -30,6 +30,8 @@ class MutationSettings:
     MIN_BRAIN_WEIGHT_MUTATION_STD: ClassVar[float] = 0.05
     BRAIN_NEGATE_PROBABILITY: ClassVar[float] = 0.1
     BRAIN_CONSTANT_PROBABILITY: ClassVar[float] = 0.15
+    # Chance a re-pointed input reads an eye's light signal, when eyes exist.
+    BRAIN_EYE_SOURCE_PROBABILITY: ClassVar[float] = 0.3
     BRAIN_OSCILLATOR_FREQ_RANGE: ClassVar[Tuple[float, float]] = (2.0, 14.0)
     HARMONIC_CONTROL_FREQS: ClassVar[Tuple[float, ...]] = (
         0.5,
@@ -86,5 +88,10 @@ class MutationSettings:
             "control_phase_order_scale",
         }
     )
+    # Eye evolution (only when mutation(allow_eye_mutation=True)): chance a
+    # fresh random node is an eye, and the most eyes neural networks read
+    # (each eye adds 3 inputs per hidden unit to every joint network).
+    EYE_FRESH_NODE_PROBABILITY: ClassVar[float] = 0.2
+    MAX_NEURAL_EYES: ClassVar[int] = 8
     NEW_CHILD_SIZE_MIN_SCALE: ClassVar[float] = 0.1
     NEW_CHILD_SIZE_MAX_SCALE: ClassVar[float] = 1.9

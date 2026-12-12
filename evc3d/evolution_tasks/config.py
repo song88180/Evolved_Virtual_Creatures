@@ -47,7 +47,14 @@ class EnvironmentFamily:
     # ``timestep``, so finer physics does not change the control rate.
     physics_substeps: int = 1
     supports_scheduled_gravity: bool = False
+    # Emit the ``light_source`` site that eyes sense (evc3d.light). The task's
+    # initialization_callback places it for each episode.
+    light_source: bool = False
     initialization_callback: Callable | None = None
+    # Like initialization_callback, but called once the creature has settled
+    # (after settle_seconds), just before the episode starts; walkers place
+    # their targets here so they are centred where the episode really starts.
+    settled_callback: Callable | None = None
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.isidentifier():
@@ -108,6 +115,16 @@ CONFIG_FIELD_OPTIONS = (
     "self_collision",
     "disallow_collision",
     "fitness_gain_fraction",
+    "target_episodes",
+    "target_distance_range",
+    "target_seed",
+    "target_index",
+    "reach_radius",
+    "light_response_weight",
+    "still_weight",
+    "stall_min_speed",
+    "stall_grace_seconds",
+    "stall_window_seconds",
 )
 ENVIRONMENT_FIELD_OPTIONS = (
     "fluid_density",

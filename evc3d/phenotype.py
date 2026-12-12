@@ -11,15 +11,19 @@ from .controller_spec import (
     BALL_NEURAL_AXES,
     ActuatorController,
     BrainSpec,
+    EyeSpec,
     normalized_neural_parameters,
 )
 from .genes import (
     ATTACHMENT_FACES,
+    EYE_PART,
+    EYE_SHAPE,
     SYMMETRY_PLANES,
     ConnectionGene,
     NodeGene,
     euler_degrees_to_matrix,
 )
+from .light import LIGHT_SOURCE_SITE
 from .genotype import Genotype
 from .graph_analysis import (
     GenotypeGraphAnalyzer,
@@ -33,6 +37,10 @@ PLANE_REFLECTIONS = {
 }
 IDENTITY_REFLECTION = (1.0, 1.0, 1.0)
 DEFAULT_ARTICULATED_ROOT_AXIS = (0.0, 1.0, 0.0)
+BODY_RGBA = "0.933333 0.603922 0.301961 1"
+EYE_RGBA = "0.1 0.1 0.12 1"
+LIGHT_SOURCE_RGBA = "1 0.92 0.3 1"
+LIGHT_SOURCE_RADIUS = 0.08
 # -----------------------------
 # 2. Genotype -> MJCF phenotype
 # -----------------------------
@@ -66,6 +74,8 @@ class PhenotypeBuilder:
         self.brain_instances: List[BrainInstance] = []
         self.brain_spec: Optional[BrainSpec] = None
         self._brain_stack: List[int] = []
+        # Every generated eye, in build order (light sensing, evc3d.light).
+        self.eyes: List[EyeSpec] = []
         # MuJoCo name of the creature's root body; set by build().
         self.root_body_name: Optional[str] = None
 
@@ -88,6 +98,7 @@ class PhenotypeBuilder:
         self.brain_instances = []
         self.brain_spec = None
         self._brain_stack = []
+        self.eyes = []
         self.mujoco_xml = ET.Element("mujoco", model="genotype_creature")
         self.configure_model()
 
@@ -212,6 +223,16 @@ class PhenotypeBuilder:
         light = ET.SubElement(worldbody, "light")
         light.set("pos", "0 0 3")
 
+        if self.environment.light_source:
+            # A site, not a body: bodies 1..n must all be the creature. Sites
+            # never collide; the task's initialization callback moves it.
+            source = ET.SubElement(worldbody, "site")
+            source.set("name", LIGHT_SOURCE_SITE)
+            source.set("type", "sphere")
+            source.set("size", str(LIGHT_SOURCE_RADIUS))
+            source.set("pos", "0 0 0")
+            source.set("rgba", LIGHT_SOURCE_RGBA)
+
     def create_body(
         self,
         parent_xml: ET.Element,
@@ -252,6 +273,11 @@ class PhenotypeBuilder:
         """
         node_depth = current_depths.get(node.name, 0) + 1
         self.register_brain_instance(parent_xml, node, incoming_conn)
+        if node.part == EYE_PART:
+            determinant = reflection[0] * reflection[1] * reflection[2]
+            self.eyes.append(EyeSpec(parent_xml.get("name", ""), determinant))
+            self.brain_instances[-1].is_eye = True
+            self.brain_instances[-1].reflection_determinant = determinant
 
         self.add_joint(
             parent_xml,
@@ -463,8 +489,22 @@ class PhenotypeBuilder:
                 phase=control_phase,
                 oscillator_freq=self.genotype.global_control_freq,
                 neural_spec=self.genotype.neural_spec,
+                neural_eye_w1=self._neural_eye_weights(incoming_conn),
             )
         )
+
+    def _neural_eye_weights(
+        self,
+        incoming_conn: Optional[ConnectionGene],
+    ) -> tuple[tuple[float, ...], ...]:
+        """The connection's eye weights, or none when they cannot apply."""
+        if (
+            self.genotype.control_mode != "neural"
+            or incoming_conn is None
+            or len(incoming_conn.neural_eye_w1) != self.genotype.neural_hidden_size
+        ):
+            return ()
+        return incoming_conn.neural_eye_w1
 
     def add_geom(
         self,
@@ -490,10 +530,13 @@ class PhenotypeBuilder:
                     geom_center[2],
                 )),
             )
+        elif node.shape == EYE_SHAPE:
+            geom.set("size", str(float(size[0])))
+            geom.set("pos", vec_to_str(geom_center))
         else:
             geom.set("size", vec_to_str(size))
             geom.set("pos", vec_to_str(geom_center))
-        geom.set("rgba", "0.933333 0.603922 0.301961 1")
+        geom.set("rgba", EYE_RGBA if node.part == EYE_PART else BODY_RGBA)
 
     def next_depths(
         self,
@@ -527,9 +570,13 @@ class PhenotypeBuilder:
 
             connection_key = connection_name
             connection_order = connection_orders.get(connection_key, 0) + 1
-            child_size = tuple(
-                dimension * conn.scale ** (connection_order - 1)
-                for dimension in child_node.size
+            child_size = (
+                child_node.size  # eyes keep their fixed size
+                if child_node.part == EYE_PART
+                else tuple(
+                    dimension * conn.scale ** (connection_order - 1)
+                    for dimension in child_node.size
+                )
             )
             child_connection_orders = dict(connection_orders)
             child_connection_orders[connection_key] = connection_order

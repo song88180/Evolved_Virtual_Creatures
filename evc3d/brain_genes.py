@@ -20,8 +20,10 @@ owns the input:
 * ``root``: the creature's root part
 * ``node:<node>``: the first instance of that node gene
 
-``item`` is a neuron name (``n3``), a joint-angle sensor (``angle0``), or a
-contact sensor (``contact+x``). Sources that cannot be resolved when the
+``item`` is a neuron name (``n3``), a joint-angle sensor (``angle0``), a
+contact sensor (``contact+x``), or a light sensor (``light``, ``lightaz``,
+``lightel``; see ``evc3d.light``). Light sensors exist only on eye parts and
+read 0 anywhere else. Sources that cannot be resolved when the
 phenotype is built (a missing parent, a pruned neuron) read as 0. An input
 with no source is a constant equal to its weight.
 """
@@ -34,9 +36,11 @@ import re
 from typing import Any, List, Mapping, Optional
 
 from .brain_functions import MAX_INPUTS, NEURON_ARITY, NEURON_FUNCTIONS
+from .light import LIGHT_CHANNELS
 
 SENSOR_ANGLE = "angle"
 SENSOR_CONTACT = "contact"
+SENSOR_LIGHT = "light"
 CONTACT_FACES = ("+x", "-x", "+y", "-y", "+z", "-z")
 SCOPES = ("self", "parent", "child", "global", "root", "node")
 NEURON_NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
@@ -48,8 +52,8 @@ MAX_ANGLE_DOFS = 3
 class ParsedSource:
     scope: str
     scope_arg: Optional[str]
-    kind: str  # "neuron", "angle" or "contact"
-    item: str  # neuron name, DOF index as text, or face name
+    kind: str  # "neuron", "angle", "contact" or "light"
+    item: str  # neuron name, DOF index as text, face name, or light channel
 
 
 def parse_source(source: str) -> ParsedSource:
@@ -76,6 +80,10 @@ def parse_source(source: str) -> ParsedSource:
         if not index_text.isdigit() or int(index_text) >= MAX_ANGLE_DOFS:
             raise ValueError(f"Unknown angle sensor in brain source {source!r}")
         return ParsedSource(scope, scope_arg, SENSOR_ANGLE, index_text)
+    if item.startswith(SENSOR_LIGHT):
+        if item not in LIGHT_CHANNELS:
+            raise ValueError(f"Unknown light sensor in brain source {source!r}")
+        return ParsedSource(scope, scope_arg, SENSOR_LIGHT, item)
     if NEURON_NAME_PATTERN.fullmatch(item) is None:
         raise ValueError(f"Invalid neuron name in brain source {source!r}")
     return ParsedSource(scope, scope_arg, "neuron", item)
@@ -134,7 +142,7 @@ class BrainNeuron:
 
     def __post_init__(self):
         if NEURON_NAME_PATTERN.fullmatch(self.name or "") is None or self.name.startswith(
-            (SENSOR_ANGLE, SENSOR_CONTACT)
+            (SENSOR_ANGLE, SENSOR_CONTACT, SENSOR_LIGHT)
         ):
             raise ValueError(f"Invalid neuron name {self.name!r}")
         if self.function not in NEURON_ARITY:

@@ -307,6 +307,8 @@ def test_evolve_best_creature_xml_uses_gravity_the_best_was_scored_in(
             "--threads", "1",
             "--gradual-gravity-change=-1.0,-9.0",
             "--output-dir", str(tmp_path),
+            # The fitness is faked above; real verification would rescore it.
+            "--no-verify-top",
         ]
     )
 
@@ -828,6 +830,7 @@ def test_mutate_forwards_mutation_options(monkeypatch, tmp_path):
             "allow_slide_joint": True,
             "allow_root_mutation": False,
             "topology_mutation_rate_min": 0.2,
+            "allow_eye_mutation": False,
         }),
     ] * 2
 
@@ -1016,3 +1019,123 @@ def test_evolve_verifies_with_four_substeps_by_default():
 
     assert args.verify_substeps == 4
     assert args.physics_substeps is None
+
+
+# --- eyes and target tasks ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "argv, expected",
+    (
+        (["--task", "swimming_target"], True),
+        (["--task", "swimming_x"], False),
+        (["--task", "swimming_target", "--no-eye-evolution"], False),
+        (["--task", "walking_x", "--eye-evolution"], True),
+    ),
+)
+def test_evolve_eye_evolution_defaults_to_the_task_and_can_be_overridden(argv, expected):
+    from evc3d.cli.args import mutation_options
+
+    args = evolve_cli.parse_args(argv)
+    assert args.eye_evolution is expected  # resolved by validation, for config.json
+    assert mutation_options(args)["allow_eye_mutation"] is expected
+
+
+def test_mutate_eye_evolution_is_off_unless_requested():
+    from evc3d.cli.args import mutation_options
+
+    assert mutation_options(cli.parse_args(["mutate", "--output", "x.json"]))[
+        "allow_eye_mutation"
+    ] is False
+    assert mutation_options(
+        cli.parse_args(["mutate", "--output", "x.json", "--eye-evolution"])
+    )["allow_eye_mutation"] is True
+
+
+def test_target_options_reach_the_task_config():
+    args = cli.parse_args([
+        "evaluate", "--task", "swimming_target", "--target-episodes", "4",
+        "--target-distance-range", "0.5", "1.5", "--target-seed", "9",
+        "--reach-radius", "0.2",
+    ])
+    config = resolve_task_definition(args).config
+    assert (config.target_episodes, config.target_distance_range) == (4, (0.5, 1.5))
+    assert (config.target_seed, config.reach_radius) == (9, 0.2)
+    view_args = cli.parse_args(["view", "--task", "swimming_target", "--target-index", "3"])
+    assert resolve_task_definition(view_args).config.target_index == 3
+    stall_args = cli.parse_args([
+        "evaluate", "--task", "walking_target", "--still-weight", "0.1",
+        "--stall-min-speed", "0.01", "--stall-grace-seconds", "1.5",
+        "--stall-window-seconds", "0.5",
+    ])
+    stall = resolve_task_definition(stall_args).config
+    assert (
+        stall.still_weight, stall.stall_min_speed,
+        stall.stall_grace_seconds, stall.stall_window_seconds,
+    ) == (0.1, 0.01, 1.5, 0.5)
+
+
+def test_invalid_target_options_are_usage_errors(capsys):
+    with pytest.raises(SystemExit, match="2"):
+        cli.parse_args(["evaluate", "--task", "swimming_target", "--target-episodes", "3"])
+    assert "--target-episodes must be an even integer" in capsys.readouterr().err
+
+
+def test_evolve_draws_new_targets_each_generation_unless_fixed():
+    args = evolve_cli.parse_args(["--task", "swimming_target", "--seed", "3"])
+    config = task_definition("swimming_target").config
+    seeds = {
+        evolve_cli._config_for_generation(config, args, generation).target_seed
+        for generation in range(5)
+    }
+    assert len(seeds) == 5
+    assert evolve_cli._config_for_generation(config, args, 2) == (
+        evolve_cli._config_for_generation(config, args, 2)
+    )
+    args.target_resample = "fixed"
+    assert evolve_cli._config_for_generation(config, args, 4) is config
+    # Tasks without targets are unaffected.
+    swim = task_definition("swimming_x").config
+    assert evolve_cli._config_for_generation(swim, args, 4) is swim
+
+
+def test_evolve_records_eye_evolution_and_targets_in_the_run_header(tmp_path, capsys):
+    run_dir = tmp_path / "run"
+    args = evolve_cli.parse_args([
+        "--task", "swimming_target",
+        "--genotype", "examples/swimmer_eye_graph.json",
+        "--population-size", "2", "--generations", "1", "--elite-count", "1",
+        "--threads", "1", "--seed", "4", "--target-episodes", "2",
+        "--output-dir", str(run_dir),
+    ])
+    evolve_cli.run(args)
+    header = capsys.readouterr().out.split("gen=0000")[0]
+    assert "Eye evolution        : on" in header
+    assert "Targets              : new positions every generation" in header
+    assert json.loads((run_dir / "config.json").read_text())["eye_evolution"] is True
+
+
+def test_evolve_fades_the_light_response_weight_over_generations():
+    args = evolve_cli.parse_args([
+        "--task", "swimming_target", "--seed", "3", "--generations", "10",
+        "--light-response-schedule", "0.25,0",
+    ])
+    config = task_definition("swimming_target").config
+    weights = [
+        evolve_cli._config_for_generation(config, args, generation).light_response_weight
+        for generation in (0, 5, 10)
+    ]
+    assert weights == pytest.approx([0.25, 0.125, 0.0])
+
+
+def test_light_response_schedule_is_rejected_for_tasks_without_targets(capsys):
+    with pytest.raises(SystemExit, match="2"):
+        evolve_cli.parse_args(["--task", "swimming_x", "--light-response-schedule", "0.25,0"])
+    assert "needs a target task" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="2"):
+        evolve_cli.parse_args(["--task", "swimming_target", "--light-response-schedule", "-1,0"])
+
+
+def test_still_weight_option_reaches_the_target_config():
+    args = cli.parse_args(["evaluate", "--task", "swimming_target", "--still-weight", "0"])
+    assert resolve_task_definition(args).config.still_weight == 0.0

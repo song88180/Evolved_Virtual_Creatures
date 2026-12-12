@@ -7,7 +7,11 @@ import random
 
 from ..genes import (
     CHILD_JOINT_TYPES,
+    BODY_PART,
     BODY_SHAPES,
+    EYE_PART,
+    EYE_RADIUS,
+    EYE_SHAPE,
     MAX_BODY_SIZE,
     MIN_BODY_SIZE,
     ATTACHMENT_FACES,
@@ -116,6 +120,17 @@ class ValueMutationMixin(MutationSettings):
 
         owner, field_name, index = self._resolve_parameter_path(parameter_path)
         if (
+            isinstance(owner, NodeGene)
+            and owner.part == EYE_PART
+            and field_name in ("shape", "size", "joint_type")
+        ):
+            # Paths are collected before a batch runs, so this node may have
+            # become an eye since; an eye's shape, size and joint are fixed.
+            return (
+                f"{self._describe_parameter_target(parameter_path)}.{field_name}: "
+                "unchanged; eyes have a fixed shape, size and joint"
+            )
+        if (
             parameter_type == "connection"
             and field_name == "terminal_only"
             and not owner.terminal_only
@@ -138,7 +153,13 @@ class ValueMutationMixin(MutationSettings):
                 mutation_kind,
                 min_mutation_std,
             )
+            if field_name == "part" and not self._can_change_part(owner.name):
+                return f"{target}.part: unchanged; only a leaf that is not the root can become an eye"
             setattr(owner, field_name, mutated_value)
+            if field_name == "part":
+                return f"{target}.part: {value!r} -> {mutated_value!r}" + (
+                    self._apply_part_type(owner, random_source)
+                )
             self._repair_node_size_if_needed(owner, field_name)
             self._repair_connection_orientation_if_needed(owner, field_name)
             self._repair_neural_parameters_after_mutation(
@@ -254,6 +275,7 @@ class ValueMutationMixin(MutationSettings):
             "size": ("positive", self.MIN_SIZE_MUTATION_STD, False),
             "joint_type": ("child_joint_type", 0.0, False),
             "shape": ("body_shape", 0.0, False),
+            "part": ("part_type", 0.0, False),
             "recursive_limit": (
                 "positive_integer",
                 self.MIN_INTEGER_MUTATION_STD,
@@ -318,6 +340,38 @@ class ValueMutationMixin(MutationSettings):
             for value in normalized
         )
 
+    def _apply_part_type(self, node: NodeGene, random_source: random.Random) -> str:
+        """Make ``node``'s shape and size fit its (just changed) part type.
+
+        A new eye becomes a sphere of the fixed eye radius; a former eye
+        becomes a random body shape of the same size. Returns a description.
+        """
+        if node.part == EYE_PART:
+            node.shape = EYE_SHAPE
+            node.size = self._eye_size(node.size)
+            if node.joint_type != "fixed":
+                node.joint_type = "fixed"
+                self._reset_incoming_neural_parameters(node.name, random_source)
+        else:
+            node.shape = random_source.choice(BODY_SHAPES)
+            self._repair_node_size_if_needed(node, "shape")
+        return f" (shape {node.shape!r}, size {node.size!r})"
+
+    def _can_change_part(self, node_name: str) -> bool:
+        """An eye can always become a body; a body becomes an eye only if it
+        is a leaf and not the root (eyes are leaves, the root is never one)."""
+        node = self.nodes.get(node_name)
+        if node is None:
+            return False
+        if node.part == EYE_PART:
+            return True
+        return node_name != self.root and not node.child_connections
+
+    @staticmethod
+    def _eye_size(_size: Tuple[float, ...]) -> Tuple[float, float, float]:
+        """The size of every eye: the fixed radius ``EYE_RADIUS``, repeated."""
+        return (EYE_RADIUS,) * 3
+
     def _repair_connection_orientation_if_needed(
         self,
         owner: Any,
@@ -370,6 +424,9 @@ class ValueMutationMixin(MutationSettings):
                     if joint_type != value
                 ]
             )
+
+        if mutation_kind == "part_type":
+            return EYE_PART if value == BODY_PART else BODY_PART
 
         if mutation_kind == "body_shape":
             return random_source.choice(

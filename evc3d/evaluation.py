@@ -10,7 +10,8 @@ settling, safety checks) live in ``evc3d.simulation``; task loading lives in
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from collections import deque
+from dataclasses import fields, replace
 from typing import Sequence
 
 import mujoco
@@ -25,6 +26,7 @@ from .evolution_tasks import config as task_config
 from .evolution_tasks import shared as task_shared
 from .genotype import Genotype
 from .graph_analysis import PhenotypeBuildAbort
+from .light import LIGHT_SOURCE_SITE
 from .phenotype import PhenotypeBuilder
 from .simulation import (
     copy_simulation_state,
@@ -59,7 +61,8 @@ def evaluate_task(
 
     ``config`` and ``environment`` override the definition's own values for
     this call only; ``definition`` itself (often a shared registry object) is
-    never modified.
+    never modified. A task with ``RolloutPolicy.track_target`` runs one
+    episode per target (``config.target_episodes``) and averages the results.
     """
     overrides = {}
     if config is not None:
@@ -78,11 +81,82 @@ def evaluate_task(
     def failed(reason: str):
         return definition.failed_task_callback(config, reason)
 
-    environment = definition.environment
     built = _build_model(genotype, definition)
     if isinstance(built, str):
         return failed(built)
     model, data, builder = built
+    if not definition.rollout_policy.track_target:
+        return _score_episode(model, data, builder, definition, config)
+
+    # One episode per target, each from a fresh state; any failure fails all.
+    # All episodes run before any is scored, so each can be compared with the
+    # episode of the opposite target (episodes 2k and 2k + 1 are a pair).
+    episodes = []
+    for target_index in range(config.target_episodes):
+        episode_config = replace(config, target_index=target_index)
+        measured = _episode_metrics(
+            model, mujoco.MjData(model), builder, definition, episode_config
+        )
+        if isinstance(measured, str):
+            return definition.failed_task_callback(episode_config, measured)
+        episodes.append((episode_config, *measured))
+    for first, second in zip(episodes[::2], episodes[1::2]):
+        separation = float(
+            np.linalg.norm(
+                np.asarray(first[1]["displacement"]) - np.asarray(second[1]["displacement"])
+            )
+        )
+        first[1]["pair_separation"] = second[1]["pair_separation"] = separation
+    results = []
+    for episode_config, controlled, passive in episodes:
+        result = _scored_result(definition, episode_config, controlled, passive)
+        if result.build_failed or result.disqualified:
+            return result
+        results.append(result)
+    return _average_results(results)
+
+
+def _score_episode(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    builder: PhenotypeBuilder,
+    definition: task_shared.TaskDefinition,
+    config: task_config.EvaluationConfig,
+):
+    """Start, simulate, and score one episode; return the task's result."""
+    measured = _episode_metrics(model, data, builder, definition, config)
+    if isinstance(measured, str):
+        return definition.failed_task_callback(config, measured)
+    return _scored_result(definition, config, *measured)
+
+
+def _scored_result(definition, config, controlled_metrics, passive_metrics):
+    """Apply the task's fitness callback to one episode's metrics."""
+    result = definition.fitness_callback(config, controlled_metrics, passive_metrics)
+    if not math.isfinite(result.fitness):
+        return definition.failed_task_callback(
+            config, "Simulation produced a non-finite fitness."
+        )
+    return result
+
+
+def _episode_metrics(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    builder: PhenotypeBuilder,
+    definition: task_shared.TaskDefinition,
+    config: task_config.EvaluationConfig,
+):
+    """Start and simulate one episode.
+
+    Returns ``(controlled_metrics, passive_metrics)`` (``passive_metrics`` is
+    None without a passive baseline), or a failure reason string.
+    """
+
+    def failed(reason: str):
+        return reason
+
+    environment = definition.environment
     # Scored start: place, enforce the start rules, and settle. Viewing calls
     # start_episode without start_check, so both start from the same state.
     failure = start_episode(
@@ -120,13 +194,30 @@ def evaluate_task(
         )
         if isinstance(passive_metrics, str):
             return failed(passive_metrics)
+    return controlled_metrics, passive_metrics
 
-    result = definition.fitness_callback(
-        config, controlled_metrics, passive_metrics
-    )
-    if not math.isfinite(result.fitness):
-        return failed("Simulation produced a non-finite fitness.")
-    return result
+
+def _average_results(results: list):
+    """Average per-target results into one result of the same type.
+
+    Fitness and float metrics are averaged (an optional metric over the
+    episodes that report it); counts, flags, and text are taken from the first
+    episode, since they do not change between targets.
+    """
+    values = {}
+    for item in fields(results[0]):
+        episode_values = [getattr(result, item.name) for result in results]
+        reported = [value for value in episode_values if value is not None]
+        if not reported:
+            values[item.name] = None
+        elif all(
+            isinstance(value, float) and not isinstance(value, bool)
+            for value in reported
+        ):
+            values[item.name] = sum(reported) / len(reported)
+        else:
+            values[item.name] = episode_values[0]
+    return type(results[0])(**values)
 
 
 def start_rule_failure(
@@ -222,6 +313,106 @@ class _FloorContactTracker:
             self.contact_position = _creature_center_of_mass(model, data)
 
 
+class _TargetTracker:
+    """Track the center of mass's distance to the target (``light_source``).
+
+    Per step the creature has closed ``d0 - max(d, reach_radius)`` meters,
+    where ``d0`` is the starting distance; the mean of that is
+    ``mean_target_closure``. Inside ``reach_radius`` counts as at the target.
+
+    ``stall_fraction`` measures stopping short of the target: from
+    ``max(stall_grace_seconds, stall_window_seconds)`` on, each step adds
+    ``max(0, 1 - v / stall_min_speed)``, where ``v`` is the center of mass's
+    net speed over the last ``stall_window_seconds``, until the target is first
+    reached (steps after that add 0); the sum is divided by the steps counted.
+    A creature that never moves scores 1, one that keeps moving or rests at the
+    target scores 0. ``stall_min_speed`` 0 turns it off (always 0).
+    """
+
+    def __init__(
+        self,
+        model,
+        data,
+        initial_center_of_mass,
+        reach_radius: float,
+        horizontal: bool = False,
+        stall_min_speed: float = 0.0,
+        stall_grace_seconds: float = 0.0,
+        stall_window_seconds: float = 1.0,
+    ):
+        self.site_id = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_SITE, LIGHT_SOURCE_SITE
+        )
+        if self.site_id < 0:
+            raise ValueError("The task tracks a target but the model has no light source.")
+        self.reach_radius = reach_radius
+        # Walkers are scored on distance along the floor, height ignored.
+        self.horizontal = horizontal
+        self.initial_distance = self._distance(data, initial_center_of_mass)
+        self.distance = self.initial_distance
+        self.min_distance = self.initial_distance
+        self.closure_sum = 0.0
+        self.within_reach_count = 0
+        self.sample_count = 0
+        self.stall_min_speed = stall_min_speed
+        self.stall_start = max(stall_grace_seconds, stall_window_seconds)
+        self.stall_window = stall_window_seconds
+        # (time, position) samples covering the last stall_window seconds.
+        self.recent = deque([(float(data.time), self._position(initial_center_of_mass))])
+        self.stall_sum = 0.0
+        self.stall_count = 0
+
+    def _position(self, center_of_mass: np.ndarray) -> np.ndarray:
+        return np.array(center_of_mass[:2] if self.horizontal else center_of_mass)
+
+    def _distance(self, data, center_of_mass: np.ndarray) -> float:
+        offset = data.site_xpos[self.site_id] - center_of_mass
+        if self.horizontal:
+            offset = offset[:2]
+        return float(np.linalg.norm(offset))
+
+    def update(self, data, center_of_mass: np.ndarray) -> None:
+        distance = self._distance(data, center_of_mass)
+        self.distance = distance
+        self.min_distance = min(self.min_distance, distance)
+        self.closure_sum += self.initial_distance - max(distance, self.reach_radius)
+        self.within_reach_count += distance <= self.reach_radius
+        self.sample_count += 1
+        if self.stall_min_speed > 0.0:
+            self._update_stall(float(data.time), self._position(center_of_mass))
+
+    def _update_stall(self, time: float, position: np.ndarray) -> None:
+        recent = self.recent
+        recent.append((time, position))
+        # Keep the newest sample that is at least one window old as the start.
+        while len(recent) > 2 and time - recent[1][0] >= self.stall_window - 1e-9:
+            recent.popleft()
+        if time < self.stall_start - 1e-9:
+            return
+        self.stall_count += 1
+        if self.min_distance <= self.reach_radius:
+            return
+        start_time, start_position = recent[0]
+        speed = float(np.linalg.norm(position - start_position)) / max(
+            time - start_time, 1e-12
+        )
+        self.stall_sum += max(0.0, 1.0 - speed / self.stall_min_speed)
+
+    def metrics(self) -> dict:
+        samples = max(self.sample_count, 1)
+        return {
+            "initial_target_distance": self.initial_distance,
+            "final_target_distance": self.distance,
+            "min_target_distance": self.min_distance,
+            "mean_target_closure": self.closure_sum / samples,
+            "time_within_reach_fraction": self.within_reach_count / samples,
+            "target_reached_fraction": (
+                1.0 if self.min_distance <= self.reach_radius else 0.0
+            ),
+            "stall_fraction": self.stall_sum / max(self.stall_count, 1),
+        }
+
+
 class _UprightTracker:
     """Accumulate how far the root body's up axis tilts from vertical."""
 
@@ -265,7 +456,11 @@ def _run_episode(
     # Neuron state starts fresh for every episode, including the passive one.
     brain = (
         create_brain_runtime(
-            model, builder.brain_spec, physics_substeps, builder.actuator_controllers
+            model,
+            builder.brain_spec,
+            physics_substeps,
+            builder.actuator_controllers,
+            builder.eyes,
         )
         if apply_controls
         else None
@@ -279,6 +474,20 @@ def _run_episode(
         else None
     )
     upright = _UprightTracker.for_body(model, root_body_name)
+    target = (
+        _TargetTracker(
+            model,
+            data,
+            initial_center_of_mass,
+            config.reach_radius,
+            horizontal=policy.horizontal_origin_distance,
+            stall_min_speed=config.stall_min_speed,
+            stall_grace_seconds=config.stall_grace_seconds,
+            stall_window_seconds=config.stall_window_seconds,
+        )
+        if policy.track_target
+        else None
+    )
     previous_time = data.time
     control_energy = 0.0
     actuator_gear_norms = np.linalg.norm(
@@ -319,6 +528,8 @@ def _run_episode(
             angular_speed_sum += float(np.linalg.norm(data.qvel[3:6]))
         if upright is not None:
             upright.update(data)
+        if target is not None:
+            target.update(data, _creature_center_of_mass(model, data))
         sample_count += 1
 
     final_center_of_mass = _creature_center_of_mass(model, data)
@@ -354,6 +565,14 @@ def _run_episode(
         / simulated_seconds,
         first_ground_contact_time=first_contact_time,
     )
+    if target is not None:
+        metrics.update(target.metrics())
+        # Final center-of-mass displacement, so evaluate_task can compare the
+        # episodes of opposite targets (see pair_separation).
+        displacement = final_center_of_mass - initial_center_of_mass
+        if policy.horizontal_origin_distance:
+            displacement[2] = 0.0
+        metrics["displacement"] = tuple(float(value) for value in displacement)
     if upright is not None:
         min_center_height = (
             initial_center_of_mass[2] * config.min_center_height_fraction
@@ -429,6 +648,8 @@ def _creature_body_volumes(model: mujoco.MjModel) -> dict[int, float]:
             volume = 8.0 * float(np.prod(size[:3]))
         elif geom_type == mujoco.mjtGeom.mjGEOM_ELLIPSOID:
             volume = 4.0 / 3.0 * math.pi * float(np.prod(size[:3]))
+        elif geom_type == mujoco.mjtGeom.mjGEOM_SPHERE:
+            volume = 4.0 / 3.0 * math.pi * float(size[0]) ** 3
         elif geom_type == mujoco.mjtGeom.mjGEOM_CAPSULE:
             radius = float(size[0])
             half_length = float(size[1])

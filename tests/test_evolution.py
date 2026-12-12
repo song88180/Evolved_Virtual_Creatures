@@ -172,6 +172,7 @@ def test_next_population_with_mutation_flags_marks_only_changed_children(monkeyp
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         nonlocal calls
@@ -207,6 +208,7 @@ def test_initial_population_forwards_topology_mutation_setting(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(
@@ -240,6 +242,7 @@ def test_next_population_forwards_topology_mutation_setting(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(
@@ -276,6 +279,7 @@ def test_population_helpers_forward_allow_slide_joint(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(allow_slide_joint)
@@ -316,6 +320,7 @@ def test_population_helpers_forward_root_mutation_setting(monkeypatch):
         allow_topology_mutations=True,
         allow_slide_joint=False,
         allow_root_mutation=True,
+        allow_eye_mutation=False,
         topology_mutation_rate_min=0.05,
     ):
         settings.append(allow_root_mutation)
@@ -500,6 +505,10 @@ def test_bare_verify_top_before_another_option_uses_elite_count():
     assert args.verify_top == 12
 
 
-def test_verify_top_number_and_default_are_unchanged():
+def test_verify_top_is_on_by_default_and_can_be_turned_off():
     assert evolve_cli.parse_args(["--verify-top", "3"]).verify_top == 3
-    assert evolve_cli.parse_args([]).verify_top == 0
+    # Verification is on by default, for the creatures kept as elites.
+    assert evolve_cli.parse_args([]).verify_top == 5
+    assert evolve_cli.parse_args(["--elite-count", "2"]).verify_top == 2
+    assert evolve_cli.parse_args(["--no-verify-top"]).verify_top == 0
+    assert evolve_cli.parse_args(["--verify-top", "0"]).verify_top == 0

@@ -43,6 +43,41 @@ class NeuralMutationMixin(MutationSettings):
                         )
                     )
 
+    def _add_eye_weight_paths(
+        self,
+        mutable_parameters: List[Tuple[Any, ...]],
+        connection: ConnectionGene,
+        columns: int,
+    ) -> None:
+        """Register one path per eye weight the creature's eyes could use.
+
+        ``columns`` covers every generated eye (up to ``MAX_NEURAL_EYES``), so
+        weights for eyes the connection does not cover yet can mutate too:
+        mutating one grows ``neural_eye_w1`` with zero columns first.
+        """
+        for row_index in range(self.neural_spec.hidden_size if columns else 0):
+            for column_index in range(columns):
+                mutable_parameters.append(
+                    ("connection_neural", connection, "neural_eye_w1", row_index, column_index)
+                )
+
+    def _eye_instance_count(self) -> int:
+        from ..graph_analysis import count_eye_instances
+
+        if not any(node.part == "eye" for node in self.nodes.values()):
+            return 0
+        return count_eye_instances(self)
+
+    def _grow_eye_weights(self, connection: ConnectionGene, columns: int) -> None:
+        """Pad ``neural_eye_w1`` with zeros to hidden_size rows and ``columns``."""
+        rows = [list(row) for row in connection.neural_eye_w1]
+        hidden = self.neural_spec.hidden_size
+        width = max(columns, max((len(row) for row in rows), default=0))
+        rows = rows[:hidden] + [[] for _ in range(hidden - len(rows))]
+        connection.neural_eye_w1 = tuple(
+            tuple(row + [0.0] * (width - len(row))) for row in rows
+        )
+
     def _ensure_connection_neural_parameters(
         self,
         connection: ConnectionGene,
@@ -150,6 +185,7 @@ class NeuralMutationMixin(MutationSettings):
             connection.neural_w2,
             connection.neural_b2,
         ) = self._random_neural_parameters(joint_type, random_source)
+        connection.neural_eye_w1 = ()  # new networks start ignoring the eyes
         if joint_type == "ball":
             connection.neural_output_axes = self._orthonormal_axes(connection.axis)
         else:
@@ -201,6 +237,8 @@ class NeuralMutationMixin(MutationSettings):
                 "support neural control"
             )
         self._ensure_connection_neural_parameters(connection)
+        if field_name == "neural_eye_w1" and maybe_second_index:
+            self._grow_eye_weights(connection, maybe_second_index[0] + 1)
         values = getattr(connection, field_name)
         if maybe_second_index:
             row_index = first_index

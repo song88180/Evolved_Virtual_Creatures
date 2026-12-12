@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 from .brain_genes import (
     SENSOR_ANGLE,
     SENSOR_CONTACT,
+    SENSOR_LIGHT,
     BrainEffector,
     BrainInput,
     joint_dofs,
@@ -43,6 +44,8 @@ class BrainInstance:
     joint_type: str = ""
     motor_names: Tuple[str, ...] = ()
     ctrlrange: Tuple[float, float] = (-1.0, 1.0)
+    is_eye: bool = False
+    reflection_determinant: float = 1.0
 
 
 def compile_brain(
@@ -149,6 +152,16 @@ class _Compiler:
                 joint_name=instance.joint_name,
                 joint_type=instance.joint_type,
                 index=index,
+            )
+        elif parsed.kind == SENSOR_LIGHT:
+            if not instance.is_eye:
+                return None  # only eyes sense light
+            key = (SENSOR_LIGHT, instance.body_name, parsed.item)
+            spec = SensorSpec(
+                SENSOR_LIGHT,
+                body_name=instance.body_name,
+                channel=parsed.item,
+                reflection_determinant=instance.reflection_determinant,
             )
         else:
             key = (SENSOR_CONTACT, instance.body_name, parsed.item)

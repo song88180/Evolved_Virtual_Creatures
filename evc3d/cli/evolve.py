@@ -37,9 +37,11 @@ from .args import (
     HelpFormatter,
     add_environment_arguments,
     add_genotype_argument,
+    add_target_arguments,
     add_mutation_arguments,
     add_scoring_arguments,
     mutation_options,
+    resolve_eye_evolution,
     resolve_task_definition,
     validate_task_options,
     validate_mutation_arguments,
@@ -52,6 +54,7 @@ DEFAULT_RUNS_DIR = Path("runs")
 # was the cheapest setting that rated every known fake swimmer at its
 # dt=0.0001 speed; 3 diverges on many otherwise-stable creatures.
 DEFAULT_VERIFY_SUBSTEPS = 4
+TARGET_RESAMPLE_MODES = ("generation", "fixed")
 
 __all__ = ["DEFAULT_GENOTYPE_PATH", "load_genotype_from_json", "parse_args", "run"]
 
@@ -96,6 +99,28 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         ),
     )
     add_scoring_arguments(parser, "Evaluation episode duration in seconds.")
+    add_target_arguments(parser)
+    parser.add_argument(
+        "--light-response-schedule",
+        type=_parse_weight_range,
+        default=None,
+        metavar="START,END",
+        help=(
+            "Target tasks: change --light-response-weight linearly from START "
+            "to END over the generations, e.g. 0.25,0 to push creatures to move "
+            "early and judge them only on reaching the light at the end."
+        ),
+    )
+    parser.add_argument(
+        "--target-resample",
+        choices=TARGET_RESAMPLE_MODES,
+        default="generation",
+        help=(
+            "Target tasks: draw new target positions every generation (from "
+            "--seed, --target-seed and the generation), or keep the "
+            "--target-seed positions for the whole run."
+        ),
+    )
     add_mutation_arguments(parser)
 
     group = parser.add_argument_group("evolution")
@@ -146,15 +171,24 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         type=int,
         nargs="?",
         const=None,
-        default=0,
+        default=None,
         metavar="N",
         help=(
             "Each generation, re-score the N best creatures with finer physics "
             "(--verify-substeps, --verify-integrator) and rank them by that "
             "score, repeating until the N best are all verified. Blocks "
             "creatures that only score well because of integration error. "
-            "Without N, verifies --elite-count creatures. 0 disables."
+            "On by default; without N, verifies --elite-count creatures. "
+            "--verify-top 0 or --no-verify-top turns it off. "
+            "(default: --elite-count)"
         ),
+    )
+    group.add_argument(
+        "--no-verify-top",
+        dest="verify_top",
+        action="store_const",
+        const=0,
+        help="Do not re-score the best creatures with finer physics (same as --verify-top 0).",
     )
     group.add_argument(
         "--verify-substeps",
@@ -245,7 +279,9 @@ def validate(args: argparse.Namespace) -> None:
     if args.initial_mutations < 0:
         raise ValueError("--initial-mutations must be non-negative")
     if args.verify_top is None:
-        # Bare --verify-top: verify exactly the creatures kept as elites.
+        # The default and bare --verify-top: verify exactly the creatures kept
+        # as elites. Without verification the coarse task physics lets
+        # creatures score through integration error (runs/exploit_study).
         args.verify_top = args.elite_count
     if not 0 <= args.verify_top <= args.population_size:
         raise ValueError("--verify-top must be between 0 and population size")
@@ -253,11 +289,17 @@ def validate(args: argparse.Namespace) -> None:
         raise ValueError("--verify-substeps must be at least 1")
     validate_mutation_arguments(args)
     validate_task_options(args)
+    # Record the resolved setting, not "task default", in config.json.
+    args.eye_evolution = resolve_eye_evolution(args)
     if (
         args.gradual_gravity_change is not None
         and not task_definition(args.task).environment.supports_scheduled_gravity
     ):
         raise ValueError("--gradual-gravity-change is only supported for flying tasks")
+    if args.light_response_schedule is not None and not hasattr(
+        task_definition(args.task).config, "light_response_weight"
+    ):
+        raise ValueError("--light-response-schedule needs a target task")
     if args.latest_best_only and args.save_genotype_every_n is not None:
         raise ValueError(
             "--save-genotype-every-N conflicts with --latest-best-only"
@@ -306,6 +348,7 @@ def run(args: argparse.Namespace) -> None:
     )
     definition = resolve_task_definition(args)
     base_environment = definition.environment
+    base_config = definition.config
     mutation_kwargs = mutation_options(args)
 
     population = initial_population(
@@ -320,6 +363,7 @@ def run(args: argparse.Namespace) -> None:
     # Environment best_so_far was scored in; with --gradual-gravity-change it
     # can differ from the current generation's, and best_creature.xml must match it.
     best_environment = base_environment
+    best_config = base_config  # likewise for per-generation targets
     changed_by_mutation = [False] * len(population)
     # Best fitness of the previous generation; baseline for --record-mutant-type.
     previous_best_fitness: float | None = None
@@ -349,6 +393,9 @@ def run(args: argparse.Namespace) -> None:
                 base_environment, args, generation
             )
             definition.environment = generation_environment
+            generation_config = _config_for_generation(base_config, args, generation)
+            targets_changed = generation_config != definition.config
+            definition.config = generation_config
             evaluated = evaluate_population(
                 population,
                 definition,
@@ -358,8 +405,9 @@ def run(args: argparse.Namespace) -> None:
             evaluated.sort(key=lambda creature: creature.fitness, reverse=True)
             verification_simulations = None
             if args.verify_top > 0:
-                if args.gradual_gravity_change is not None:
-                    verification_cache.clear()  # physics changes every generation
+                if args.gradual_gravity_change is not None or targets_changed:
+                    # Physics or targets changed, so cached scores are stale.
+                    verification_cache.clear()
                 verification_simulations = verify_leading_creatures(
                     evaluated,
                     replace(
@@ -376,6 +424,7 @@ def run(args: argparse.Namespace) -> None:
             new_best = best_of(best_so_far, best)
             if new_best is not best_so_far:
                 best_environment = generation_environment
+                best_config = generation_config
             best_so_far = new_best
 
             summary = generation_summary(
@@ -394,7 +443,7 @@ def run(args: argparse.Namespace) -> None:
                 generation,
                 best,
                 best_so_far,
-                replace(definition, environment=best_environment),
+                replace(definition, environment=best_environment, config=best_config),
                 save_generation_history=_should_save_generation_history(
                     generation,
                     args.save_genotype_every_n,
@@ -488,6 +537,40 @@ def _environment_for_generation(
         args.gradual_gravity_change, generation, args.generations
     )
     return replace(environment, gravity=gravity)
+
+
+def _config_for_generation(config, args: argparse.Namespace, generation: int):
+    """Return the task config with any generation-dependent settings.
+
+    Target tasks draw new targets each generation unless --target-resample is
+    ``fixed``: the target seed is derived from the run seed, the configured
+    target seed, and the generation, so a run is still reproducible.
+    """
+    if not hasattr(config, "target_seed"):
+        return config
+    if args.light_response_schedule is not None:
+        start, end = args.light_response_schedule
+        fraction = generation / args.generations if args.generations else 1.0
+        config = replace(config, light_response_weight=start + (end - start) * fraction)
+    if args.target_resample == "fixed":
+        return config
+    seed_text = f"{args.seed}:{config.target_seed}:{generation}"
+    return replace(config, target_seed=random.Random(seed_text).randrange(2**32))
+
+
+def _parse_weight_range(value: str) -> tuple[float, float]:
+    """Parse START,END light-response weights (each non-negative)."""
+    try:
+        start, end = (float(part) for part in value.split(","))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "--light-response-schedule must be START,END, e.g. 0.25,0"
+        ) from error
+    if start < 0.0 or end < 0.0:
+        raise argparse.ArgumentTypeError(
+            "--light-response-schedule weights must be non-negative"
+        )
+    return start, end
 
 
 def _verification_environment(

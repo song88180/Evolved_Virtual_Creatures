@@ -228,6 +228,110 @@ def add_scoring_arguments(
     )
 
 
+def add_target_arguments(
+    parser: argparse.ArgumentParser,
+    *,
+    include_index: bool = False,
+) -> None:
+    """Options of light-seeking target tasks (ignored by other tasks).
+
+    ``include_index`` adds --target-index, which picks the one target to show
+    (``view``); scoring always runs every target.
+    """
+    group = parser.add_argument_group("target (swimming_target and walking_target only)")
+    group.add_argument(
+        "--target-episodes",
+        type=int,
+        default=None,
+        help=(
+            "Targets per evaluation, an even number: they come in opposite "
+            "pairs. (default: task default)"
+        ),
+    )
+    group.add_argument(
+        "--target-distance-range",
+        type=float,
+        nargs=2,
+        default=None,
+        metavar=("MIN", "MAX"),
+        help=(
+            "Distance range in meters of targets from the starting center of "
+            "mass. (default: task default)"
+        ),
+    )
+    group.add_argument(
+        "--target-seed",
+        type=int,
+        default=None,
+        help="Seed of the target positions. (default: task default)",
+    )
+    group.add_argument(
+        "--light-response-weight",
+        type=float,
+        default=None,
+        help=(
+            "Reward for ending up in different places for the two targets of "
+            "an opposite pair (a creature that ignores its eyes earns 0). "
+            "(default: task default, 0.10)"
+        ),
+    )
+    group.add_argument(
+        "--still-weight",
+        type=float,
+        default=None,
+        help=(
+            "Penalty for stopping short of the target: still_weight times the "
+            "share of steps (after --stall-grace-seconds, before the target is "
+            "reached) on which the creature moved slower than --stall-min-speed; "
+            "0 turns it off. (default: task default, 0.05)"
+        ),
+    )
+    group.add_argument(
+        "--stall-min-speed",
+        type=float,
+        default=None,
+        help=(
+            "Speed in m/s, over --stall-window-seconds, below which a step "
+            "counts as stalled (graded: fully at a standstill); 0 turns the "
+            "stall penalty off. (default: task default, 0.005)"
+        ),
+    )
+    group.add_argument(
+        "--stall-grace-seconds",
+        type=float,
+        default=None,
+        help=(
+            "Seconds at the start of each episode, to get moving, with no "
+            "stall penalty. (default: task default, 2.0)"
+        ),
+    )
+    group.add_argument(
+        "--stall-window-seconds",
+        type=float,
+        default=None,
+        help=(
+            "Window in seconds over which the stall speed is measured (net "
+            "center-of-mass movement). (default: task default, 1.0)"
+        ),
+    )
+    group.add_argument(
+        "--reach-radius",
+        type=float,
+        default=None,
+        help=(
+            "Distance in meters within which the creature counts as at the "
+            "target. (default: task default)"
+        ),
+    )
+    if include_index:
+        group.add_argument(
+            "--target-index",
+            type=int,
+            default=None,
+            help="Which target to show, from 0. (default: 0)",
+        )
+
+
 def add_mutation_arguments(parser: argparse.ArgumentParser) -> None:
     """Options that restrict which genotype mutations may be applied."""
     group = parser.add_argument_group("mutation")
@@ -258,11 +362,32 @@ def add_mutation_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Allow mutations to create slide-jointed body parts.",
     )
+    group.add_argument(
+        "--eye-evolution",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Allow mutations to turn body parts into eyes and back, and to "
+            "create fresh eyes. (default: the task's default, on only for "
+            "swimming_target; off for evc3d mutate)"
+        ),
+    )
 
 
 def validate_mutation_arguments(args: argparse.Namespace) -> None:
     if not 0.0 <= args.topology_mutation_rate_min <= 1.0:
         raise ValueError("--topology-mutation-rate-min must be between 0 and 1")
+
+
+def resolve_eye_evolution(args: argparse.Namespace) -> bool:
+    """Return --eye-evolution, or the task's default when it was not given.
+
+    Subcommands without --task (``mutate``) default to off.
+    """
+    if args.eye_evolution is not None:
+        return args.eye_evolution
+    task = getattr(args, "task", None)
+    return task_definition(task).allow_eye_evolution if task else False
 
 
 def mutation_options(args: argparse.Namespace) -> dict:
@@ -272,6 +397,7 @@ def mutation_options(args: argparse.Namespace) -> dict:
         "allow_slide_joint": args.allow_slide_joint,
         "allow_root_mutation": not args.disallow_root_mutation,
         "topology_mutation_rate_min": args.topology_mutation_rate_min,
+        "allow_eye_mutation": resolve_eye_evolution(args),
     }
 
 
