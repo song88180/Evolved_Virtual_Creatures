@@ -34,10 +34,11 @@ class ContestConfig:
     # (kg/m^3). The default weighs about 13 kg, light enough to push.
     cube_size: float = 0.4
     cube_density: float = 200.0
-    # Each creature starts with its part nearest the cube this far (m) from the
-    # cube's near face, whatever its shape (Sims's "starting zones"), so tall
-    # or long creatures cannot win by falling onto the cube.
-    start_gap: float = 0.5
+    # Each creature, after relaxing under gravity far away, starts at rest with
+    # its part nearest the cube this far (m) from the cube's near face,
+    # whatever its shape (Sims's "starting zones"), so it cannot win by
+    # sprawling or falling onto the cube.
+    start_gap: float = 2.5
     # A creature touching the cube from the side opposite its center of mass
     # (it is wrapped around the cube) has its distance to the cube multiplied
     # by this factor, so it scores better than a creature that only touches it.
@@ -46,6 +47,16 @@ class ContestConfig:
     # rad/s) for idle_stop_seconds. 0 seconds turns it off.
     idle_stop_seconds: float = 1.0
     idle_speed: float = 0.01
+    # Before a match both creatures relax under gravity until each rests on the
+    # floor with its root moving no faster than rest_speed (m/s), for at most
+    # max_settle_seconds; one that is still airborne or moving then fails. This stops
+    # creatures from starting a match airborne or full of stored energy, e.g.
+    # thrown up by overlapping parts that push each other apart.
+    rest_speed: float = 0.1
+    max_settle_seconds: float = 6.0
+    # A creature that ends the relaxation farther than this (m, horizontally)
+    # from where it was placed fails: it was thrown, not relaxed.
+    max_settle_drift: float = 1.0
     # Matches each creature plays per generation, each against a different
     # opponent of the same generation (``evc3d.competition``).
     opponents: int = DEFAULT_OPPONENTS
@@ -62,6 +73,12 @@ class ContestConfig:
             raise ValueError("control_distance_factor must be in (0, 1]")
         if self.idle_stop_seconds < 0.0 or self.idle_speed < 0.0:
             raise ValueError("idle_stop_seconds and idle_speed must be non-negative")
+        if self.rest_speed <= 0.0:
+            raise ValueError("rest_speed must be greater than zero")
+        if self.max_settle_drift <= 0.0:
+            raise ValueError("max_settle_drift must be greater than zero")
+        if self.max_settle_seconds < self.settle_seconds:
+            raise ValueError("max_settle_seconds must be at least settle_seconds")
         if isinstance(self.opponents, bool) or not isinstance(self.opponents, int):
             raise ValueError("opponents must be an integer")
         if self.opponents < 1:

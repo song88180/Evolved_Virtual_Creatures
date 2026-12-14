@@ -372,7 +372,7 @@ def add_contest_arguments(
         default=None,
         help=(
             "Distance in meters from the cube's near face to the part of each "
-            "creature nearest it at the start. (default: task default, 0.5)"
+            "creature nearest it at the start. (default: task default, 2.5)"
         ),
     )
     group.add_argument(

@@ -4429,7 +4429,7 @@
   },
   "evc3d.match": {
     "Overview": {
-      "Purpose": "One head-to-head match: two creatures and a cube in a single simulation. build_match builds both creatures (names prefixed a_ and b_) and the cube into one model; Match.start places them on opposite sides of the cube (the second turned 180 degrees about Z, each slid until its nearest part is start_gap from the cube), settles them and resets time; Match.run simulates the contest and measures both creatures; evaluate_match applies the task's fitness callback to each. Collision bits give the second creature its own type bit so the creatures collide with each other, the cube and the floor, while the parts of one creature collide only with self_collision. A failure is blamed on one creature when possible and its opponent is then scored as if the match ended in a tie.",
+      "Purpose": "One head-to-head match: two creatures and a cube in a single simulation. build_match builds both creatures (names prefixed a_ and b_) and the cube into one model; Match.start places them on opposite sides of the cube (the second turned 180 degrees about Z), lets each relax under gravity far from the cube, slides each in at rest until its nearest part is start_gap from the cube's near face, and resets time; Match.run simulates the contest and measures both creatures; evaluate_match applies the task's fitness callback to each. Collision bits give the second creature its own type bit so the creatures collide with each other, the cube and the floor, while the parts of one creature collide only with self_collision. A failure is blamed on one creature when possible and its opponent is then scored as if the match ended in a tie.",
       "Main_Use_Cases": [
         "Score two genotypes against each other (evaluate_match)",
         "Build and step a match for viewing (build_match, evc3d.scene)"
@@ -4447,7 +4447,7 @@
       "Contestant": {
         "Purpose": "One creature of a match: its builder, its bodies, geoms and state indices in the shared model, its actuators and brain, the direction of the cube, and the energy and angular speed it accumulates.",
         "Constructor": {
-          "Signature": "Contestant(builder: 'PhenotypeBuilder', root_body_id: 'int', body_ids: 'np.ndarray', geom_ids: 'list[int]', qpos_ids: 'np.ndarray', dof_ids: 'np.ndarray', actuator_ids: 'list[int]', gear_norms: 'np.ndarray', brain: 'BrainRuntime | NeuralRuntime | None', toward_cube: 'float', body_count: 'int', total_volume: 'float', start_center_of_mass: 'np.ndarray | None' = None, control_energy: 'float' = 0.0, angular_speed_sum: 'float' = 0.0) -> None",
+          "Signature": "Contestant(builder: 'PhenotypeBuilder', root_body_id: 'int', body_ids: 'np.ndarray', geom_ids: 'list[int]', qpos_ids: 'np.ndarray', dof_ids: 'np.ndarray', actuator_ids: 'list[int]', gear_norms: 'np.ndarray', brain: 'BrainRuntime | NeuralRuntime | None', toward_cube: 'float', body_count: 'int', total_volume: 'float', placed_center_of_mass: 'np.ndarray | None' = None, start_center_of_mass: 'np.ndarray | None' = None, control_energy: 'float' = 0.0, angular_speed_sum: 'float' = 0.0) -> None",
           "Parameters": {
             "builder": {"Type": "PhenotypeBuilder", "Default": "required", "Description": "Builder that produced this creature (controllers, brain spec, eyes)."},
             "root_body_id": {"Type": "int", "Default": "required", "Description": "MuJoCo body id of the creature's root."},
@@ -4461,6 +4461,7 @@
             "toward_cube": {"Type": "float", "Default": "required", "Description": "+1 when the cube lies toward +X of the creature, -1 toward -X."},
             "body_count": {"Type": "int", "Default": "required", "Description": "Generated bodies."},
             "total_volume": {"Type": "float", "Default": "required", "Description": "Total creature volume in cubic meters."},
+            "placed_center_of_mass": {"Type": "np.ndarray | None", "Default": "None", "Description": "Center of mass where the creature was placed to relax, or None before start; the drift check compares against it."},
             "start_center_of_mass": {"Type": "np.ndarray | None", "Default": "None", "Description": "Center of mass when the match started, or None before start."},
             "control_energy": {"Type": "float", "Default": "0.0", "Description": "Control energy accumulated so far."},
             "angular_speed_sum": {"Type": "float", "Default": "0.0", "Description": "Sum of the root's angular speed over the steps so far."}
@@ -4633,14 +4634,17 @@
       "ContestConfig": {
         "Purpose": "Frozen dataclass of contest config fields. List it before the task's config base, e.g. class WalkingCubeEvaluationConfig(ContestConfig, WalkingConfig). Its __post_init__ validates the contest fields after the base's.",
         "Constructor": {
-          "Signature": "ContestConfig(cube_size: 'float' = 0.4, cube_density: 'float' = 200.0, start_gap: 'float' = 0.5, control_distance_factor: 'float' = 0.5, idle_stop_seconds: 'float' = 1.0, idle_speed: 'float' = 0.01, opponents: 'int' = 3, pairing_seed: 'int' = 0) -> None",
+          "Signature": "ContestConfig(cube_size: 'float' = 0.4, cube_density: 'float' = 200.0, start_gap: 'float' = 2.5, control_distance_factor: 'float' = 0.5, idle_stop_seconds: 'float' = 1.0, idle_speed: 'float' = 0.01, rest_speed: 'float' = 0.1, max_settle_seconds: 'float' = 6.0, max_settle_drift: 'float' = 1.0, opponents: 'int' = 3, pairing_seed: 'int' = 0) -> None",
           "Parameters": {
             "cube_size": {"Type": "float", "Default": "0.4", "Description": "Edge length of the cube in meters."},
             "cube_density": {"Type": "float", "Default": "200.0", "Description": "Density of the cube in kg/m^3 (the default weighs about 13 kg)."},
-            "start_gap": {"Type": "float", "Default": "0.5", "Description": "Distance in meters from the cube's near face to the part of each creature nearest it at the start, whatever its shape (Sims's starting zones)."},
+            "start_gap": {"Type": "float", "Default": "2.5", "Description": "Distance in meters from the cube's near face to the part of each creature nearest it at the start, whatever its shape (Sims's starting zones)."},
             "control_distance_factor": {"Type": "float", "Default": "0.5", "Description": "Factor in (0, 1] applied to the distance of a creature touching the cube from the side opposite its center of mass (wrapped around it), so it outscores one that only touches."},
             "idle_stop_seconds": {"Type": "float", "Default": "1.0", "Description": "End a match once nothing has moved faster than idle_speed for this long; 0 turns it off."},
             "idle_speed": {"Type": "float", "Default": "0.01", "Description": "Speed (m/s or rad/s) at or below which nothing counts as moving."},
+            "rest_speed": {"Type": "float", "Default": "0.1", "Description": "Before a match each creature relaxes until it rests on the floor with its root moving no faster than this (m/s); one still airborne or moving after max_settle_seconds fails, so no creature starts airborne or full of stored energy."},
+            "max_settle_seconds": {"Type": "float", "Default": "6.0", "Description": "Longest relaxation before a match, in seconds; at least settle_seconds."},
+            "max_settle_drift": {"Type": "float", "Default": "1.0", "Description": "A creature that ends the relaxation farther than this (meters, horizontally) from where it was placed fails: it was thrown by contact pops, not relaxed."},
             "opponents": {"Type": "int", "Default": "3", "Description": "Matches each creature plays per generation, each against a different opponent."},
             "pairing_seed": {"Type": "int", "Default": "0", "Description": "Seed of the pairing; evc3d evolve derives it for every generation."}
           },

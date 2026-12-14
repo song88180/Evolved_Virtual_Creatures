@@ -15,8 +15,10 @@ walking environment (floor type 1, floor affinity 2, creature type 2).
 
 Placement. The first creature starts on the -X side facing +X, the second is
 turned 180 degrees about Z on the +X side, so the cube lies straight ahead of
-both. Each creature is lifted to the floor-clearance height, then slid until
-its bounding spheres come within ``start_gap`` of the cube, whatever its shape.
+both. As in Sims's paper, each creature first relaxes under gravity far from
+the cube (so it cannot sprawl or topple toward the cube after being placed),
+then is slid along X until its nearest part is ``start_gap`` from the cube's
+near face (measured to the cube's center), whatever its shape, and starts at rest.
 
 Failures are attributed to one creature when possible (unbuildable, numerically
 unstable, a disallowed self-collision), and the other is then scored as if the
@@ -59,6 +61,8 @@ CUBE_GEOM = "cube_geom"
 # A tiny geom at the cube's center: creature distances are measured to it.
 CUBE_CENTER_GEOM = "cube_center"
 CUBE_RGBA = "0.85 0.2 0.25 1"
+SETTLE_FAILURE_REASON = "Creature did not come to rest while settling."
+DRIFT_FAILURE_REASON = "Creature moved too far while settling."
 PROBE_RADIUS = 1e-3
 # Distances are floored here so the control factor and the score stay defined.
 MIN_CUBE_DISTANCE = 1e-3
@@ -68,6 +72,8 @@ FIRST_CREATURE_PREFIX = "a_"
 SECOND_CREATURE_PREFIX = "b_"
 OPPONENT_BIT = 8
 CUBE_CONTYPE = 4
+# Creatures relax this far (m) from the cube's near face before being slid in.
+RELAX_DISTANCE = 2.5
 _WALKING_BITS = (1, 2, 2)  # floor contype, floor conaffinity, creature contype
 _JOINT_QPOS_SIZE = {
     mujoco.mjtJoint.mjJNT_FREE: 7,
@@ -102,6 +108,7 @@ class Contestant:
     toward_cube: float
     body_count: int
     total_volume: float
+    placed_center_of_mass: np.ndarray | None = None
     start_center_of_mass: np.ndarray | None = None
     control_energy: float = 0.0
     angular_speed_sum: float = 0.0
@@ -307,7 +314,7 @@ class Match:
         failures = self._settle()
         if failures:
             return failures
-        mujoco.mj_forward(self.model, self.data)
+        self._slide_to_start_gap()
         self.data.time = 0.0
         for contestant in self.contestants:
             contestant.start_center_of_mass = contestant.center_of_mass(
@@ -338,20 +345,65 @@ class Match:
             lift_to_floor_clearance(
                 model, data, self.floor_geom_id, clearance, contestant.root_body_id
             )
-            # Slide until the part nearest the cube is start_gap from its face.
-            x = data.geom_xpos[contestant.geom_ids, 0]
-            reach = model.geom_rbound[contestant.geom_ids]
-            if contestant.toward_cube > 0:
-                extent, goal = float(np.max(x + reach)), -(half + self.config.start_gap)
-            else:
-                extent, goal = float(np.min(x - reach)), half + self.config.start_gap
-            data.qpos[adr] += goal - extent
+            # Relax far from the cube; _slide_to_start_gap brings it in after.
+            data.qpos[adr] += -contestant.toward_cube * (half + RELAX_DISTANCE)
             mujoco.mj_forward(model, data)
+            contestant.placed_center_of_mass = contestant.center_of_mass(model, data)
         return failures
 
+    def _slide_to_start_gap(self) -> None:
+        """Slide each settled creature along X so its surface is ``start_gap`` from the cube.
+
+        The gap is the creature's shortest distance to the cube's center (the
+        scored distance, ``cube_distance``) minus half the cube's size, which
+        is the gap to the near face for a creature approaching it head-on.
+        The creature stays at rest: only its root position changes. A few
+        passes absorb the difference between the gap along X and the nearest
+        distance in any direction.
+        """
+        model, data = self.model, self.data
+        half = self.config.cube_size / 2.0
+        for contestant in self.contestants:
+            joint_id = root_free_joint(model, contestant.root_body_id)
+            adr = int(model.jnt_qposadr[joint_id])
+            data.qvel[contestant.dof_ids] = 0.0
+            for _ in range(4):
+                mujoco.mj_forward(model, data)
+                excess = self.cube_distance(contestant) - half - self.config.start_gap
+                if abs(excess) < 1e-4:
+                    break
+                data.qpos[adr] += contestant.toward_cube * excess
+        mujoco.mj_forward(model, data)
+
+    def _at_rest(self, contestant: Contestant) -> bool:
+        """Whether the creature rests on the floor: its root is nearly still and some part touches it."""
+        model, data = self.model, self.data
+        root_dof = int(model.jnt_dofadr[root_free_joint(model, contestant.root_body_id)])
+        if float(np.linalg.norm(data.qvel[root_dof:root_dof + 3])) > self.config.rest_speed:
+            return False
+        own = set(contestant.geom_ids)
+        for index in range(data.ncon):
+            contact = data.contact[index]
+            geoms = (int(contact.geom1), int(contact.geom2))
+            if self.floor_geom_id in geoms and own.intersection(geoms):
+                return True
+        return False
+
     def _settle(self) -> dict[int, str]:
-        steps = max(0, math.ceil(self.config.settle_seconds / self.model.opt.timestep))
-        for _ in range(steps):
+        """Let both creatures relax until they come to rest, or fail those that cannot.
+
+        Runs at least ``settle_seconds``, then until each creature rests on the
+        floor with its root moving no faster than ``rest_speed``, for at most
+        ``max_settle_seconds``. A creature still airborne or moving then, or
+        that ended more than ``max_settle_drift`` from where it was placed (for
+        example thrown across the arena by overlapping parts pushing each
+        other apart), fails: a match must start from a resting creature, not from stored
+        energy. Slow sagging of passive joints does not count as moving.
+        """
+        dt = self.model.opt.timestep
+        minimum = max(0, math.ceil(self.config.settle_seconds / dt))
+        limit = max(minimum, math.ceil(self.config.max_settle_seconds / dt))
+        for step in range(1, limit + 1):
             previous_time = float(self.data.time)
             mujoco.mj_step(self.model, self.data)
             failures = self._failures(previous_time)
@@ -364,7 +416,22 @@ class Match:
                     )
                     for side, reason in failures.items()
                 }
-        return {}
+            if step >= minimum and all(self._at_rest(c) for c in self.contestants):
+                return self._drift_failures()
+        return {
+            side: SETTLE_FAILURE_REASON
+            for side, contestant in enumerate(self.contestants)
+            if not self._at_rest(contestant)
+        }
+
+    def _drift_failures(self) -> dict[int, str]:
+        """Fail creatures that moved far horizontally while relaxing (thrown by contact pops)."""
+        failures = {}
+        for side, contestant in enumerate(self.contestants):
+            moved = contestant.center_of_mass(self.model, self.data) - contestant.placed_center_of_mass
+            if float(np.linalg.norm(moved[:2])) > self.config.max_settle_drift:
+                failures[side] = DRIFT_FAILURE_REASON
+        return failures
 
     # -- stepping ------------------------------------------------------------
 

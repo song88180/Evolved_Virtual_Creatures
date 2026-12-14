@@ -133,6 +133,58 @@ def test_creatures_start_on_opposite_sides_facing_the_cube(walker):
         assert match.cube_distance(contestant) >= 0.2 + 0.5 - 1e-6
 
 
+def test_creatures_start_at_rest_at_exactly_the_start_gap_after_relaxing(walker):
+    # The gap is set after the creature has settled, so it cannot sprawl or
+    # topple toward the cube between being placed and the start.
+    definition = make_definition("walking_cube", start_gap=0.8, cube_size=0.4)
+    match = build_match((walker, walker), definition)
+    assert match.start() == {}
+    for contestant in match.contestants:
+        assert match.cube_distance(contestant) == pytest.approx(0.2 + 0.8, abs=1e-3)
+        assert np.max(np.abs(match.data.qvel[contestant.dof_ids])) < 1e-6
+
+
+def test_creatures_must_come_to_rest_before_the_match_starts(walker):
+    # Never resting (the speed limit is unreachable) fails both creatures,
+    # instead of letting them start airborne or full of stored energy.
+    definition = make_definition(
+        "walking_cube", rest_speed=1e-12, max_settle_seconds=1.5
+    )
+    match = build_match((walker, walker), definition)
+    assert match.start() == {
+        0: match_module.SETTLE_FAILURE_REASON,
+        1: match_module.SETTLE_FAILURE_REASON,
+    }
+    result, _ = evaluate_match(walker, walker, definition)
+    assert result.build_failed
+    assert result.failure_reason == match_module.SETTLE_FAILURE_REASON
+
+
+def test_started_creatures_rest_on_the_floor(walker):
+    match = build_match((walker, walker), make_definition("walking_cube"))
+    assert match.start() == {}
+    assert all(match._at_rest(c) for c in match.contestants)
+
+
+def test_creatures_thrown_far_while_relaxing_fail(walker):
+    # A drift limit smaller than any real settling movement fails both.
+    definition = make_definition("walking_cube", max_settle_drift=1e-6)
+    match = build_match((walker, walker), definition)
+    assert match.start() == {
+        0: match_module.DRIFT_FAILURE_REASON,
+        1: match_module.DRIFT_FAILURE_REASON,
+    }
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    ({"max_settle_drift": 0.0}, {"rest_speed": 0.0}, {"settle_seconds": 2.0, "max_settle_seconds": 1.0}),
+)
+def test_rest_settings_are_validated(overrides):
+    with pytest.raises(ValueError):
+        make_definition("walking_cube", **overrides)
+
+
 def test_identical_creatures_start_symmetrically(walker):
     match = build_match((walker, walker), make_definition("walking_cube"))
     assert match.start() == {}
