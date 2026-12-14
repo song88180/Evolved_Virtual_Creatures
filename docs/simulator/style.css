@@ -1,0 +1,102 @@
+:root {color-scheme:dark; --line:#2c3544; --muted:#9daabd; --mint:#72e7ca; --panel:#131a24; --control:#1e2836}
+* {box-sizing:border-box}
+body {margin:0;background:#0e141d;color:#f0f5fb;font:14px/1.45 system-ui,sans-serif}
+[hidden] {display:none!important}
+header,.row,.tabs,.buttons,.playback,.speed,.legend,button,.check,footer {display:flex;align-items:center;gap:10px}
+header {height:68px;border-bottom:1px solid var(--line);padding:0 26px;background:var(--panel)}
+h1 {font-size:19px;letter-spacing:-.6px}
+.sub {border-left:1px solid #36404e;padding-left:18px;margin-left:8px;color:var(--muted)}
+svg {fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;width:19px;height:19px}
+.logo {width:30px;height:30px;color:var(--mint);stroke-width:2}
+#engine {margin-left:auto;font:12px monospace;color:var(--muted)}
+a {color:var(--mint);text-decoration:none;margin-left:14px}
+main {height:calc(100dvh - 68px);min-height:610px;display:grid;grid-template-columns:304px 1fr}
+aside {background:var(--panel);border-right:1px solid var(--line);padding:20px;overflow:auto}
+button,select,input {font:inherit;color:inherit;accent-color:var(--mint)}
+button,select,input[type=search] {background:var(--control);border:1px solid #354153;padding:9px 12px;border-radius:8px;cursor:pointer;justify-content:center;transition:background .15s}
+select,input {max-width:100%;width:100%;min-width:0}
+input[type=checkbox] {width:auto}
+button:hover,select:hover {background:#2a3749}
+button:disabled {opacity:.5;cursor:default}
+button.active,button[aria-pressed=true] {color:var(--mint);background:#203b3d}
+.tabs,.speed {background:#0e141d;border-radius:9px;padding:4px;gap:3px}
+.tabs button,.speed button {flex:1;border:0;background:transparent;font-weight:600;padding:7px 10px;color:var(--muted)}
+.tabs button.active,.speed button.active {background:#2a3646;color:white}
+section {margin-top:16px}
+#gallery {display:grid;gap:8px}
+.specimen {width:100%;text-align:left;justify-content:start;padding:7px;gap:12px;background:transparent;border-color:transparent}
+.specimen.active {background:#1c3236;border-color:#418d80;color:#effffb}
+.specimen img {width:64px;height:52px;border-radius:6px;background:#101720}
+.specimen small,small {display:block;font-size:12px;color:var(--muted);margin-top:3px}
+.wide {width:100%;margin-top:14px;font-size:13px}
+.settings,#chart {border-top:1px solid var(--line);padding-top:16px}
+label, footer>div {font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:1.25px;display:block}
+label {margin-bottom:8px}
+#run,#checkpoint {font-size:13px}
+#comparison {overflow-wrap:anywhere}
+#run {margin:10px 0;padding:6px}
+option {padding:4px}
+#versus,#chart,#generation,.check {margin-top:14px}
+.check {display:flex;font-size:13px;letter-spacing:0;text-transform:none;font-weight:400}
+#chart .row,.legend {justify-content:space-between;font:12px monospace}
+#plot {width:100%;cursor:crosshair}
+.legend {color:var(--mint);margin:2px 0 12px}
+.legend span+span {color:#b19afa}
+article {min-width:0;display:grid;grid-template-rows:1fr auto auto;min-height:0}
+#stage {background:radial-gradient(ellipse at 48% 45%,#263749 0%,#151f2c 55%,#0d141e);position:relative;overflow:hidden}
+#view {display:block;width:100%;height:100%;position:absolute;cursor:grab}
+#view:active {cursor:grabbing}
+.title,.buttons,.hint,#message {position:absolute}
+.title {left:28px;top:26px;pointer-events:none;max-width:calc(100% - 120px);text-shadow:0 1px 4px #0c1422}
+h2 {margin:8px 0 1px;letter-spacing:-1px;font-size:clamp(21px,2vw,32px);line-height:1.25;overflow-wrap:anywhere}
+#taskName {color:#b3c1d1;font-size:13px}
+#status {color:var(--mint);font:600 11px monospace;letter-spacing:1.5px;text-transform:uppercase}
+#status:before {content:"";display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:7px}
+#status[data-state=Paused] {color:#ffcb85}
+.buttons {top:24px;right:24px;flex-direction:column;gap:6px}
+.buttons button {padding:9px;background:#121c29bf}
+.buttons button[aria-pressed=true] {color:var(--mint);border-color:#426764}
+.buttons button:hover {background:#2c384d}
+.hint {pointer-events:none;bottom:18px;width:100%;text-align:center;color:#b0bed0;font-size:12px;text-shadow:0 1px 4px #000}
+#message {top:50%;left:50%;transform:translate(-50%,-50%);max-width:85%;padding:14px 20px;background:#101923ef;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.playback,footer {padding:15px 26px;background:var(--panel);border-top:1px solid var(--line)}
+.playback>button {border-radius:50%;padding:10px;background:transparent;border:none}
+.playback>button:hover {background:#263345}
+#play {background:var(--mint);color:#10241e;padding:13px}
+#play svg {fill:currentColor;stroke:none}
+output {font:16px ui-monospace,monospace}
+.speed {margin-left:auto;font-size:13px}
+footer {padding-block:22px;gap:6%;flex-wrap:wrap}
+strong {display:block;text-transform:capitalize;letter-spacing:0;font-size:20px;color:#f0f5fb;margin-top:4px;font-weight:500}
+#signalBox {flex:1;min-width:95px}
+#signals {width:100%;height:30px;display:block;margin-top:4px}
+@media(max-width:850px){
+  main {grid-template-columns:245px 1fr}
+  aside {padding:12px}
+  .sub {display:none}
+  .playback,footer {padding:12px;gap:6px;justify-content:space-between}
+  .speed button {padding:6px 5px}
+  .hint {padding:0 22px}
+  #signalBox {max-width:29%}
+}
+@media(max-width:720px){
+  header {padding:0 14px;height:54px}
+  h1 {font-size:16px}
+  #engine {font-size:10px}
+  main {height:auto;display:flex;flex-direction:column}
+  article {order:-1;grid-template-rows:clamp(350px,52dvh,600px) auto auto}
+  article:fullscreen {grid-template-rows:1fr auto auto}
+  .title {left:16px;top:14px}
+  .buttons {right:12px;top:12px}
+  .hint {font-size:11px}
+  .playback {flex-wrap:wrap}
+  .playback>button,#play {padding:7px}
+  .speed {font-size:11px}
+  output {font-size:12px}
+  footer>div {font-size:9px;letter-spacing:.6px}
+  strong {font-size:16px}
+  aside {border-top:1px solid var(--line)}
+  #gallery {grid-template-columns:repeat(auto-fit,minmax(166px,1fr))}
+  .specimen {gap:7px;font-size:13px}
+  .specimen img {width:46px;height:40px;object-fit:contain}
+}

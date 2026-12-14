@@ -12,9 +12,13 @@ dependencies = ["mujoco", "numpy"]
 
 [project.optional-dependencies]
 video = ["imageio", "imageio-ffmpeg"]
+web = ["fastapi>=0.110", "uvicorn>=0.29", "websockets>=12"]
 
 [project.scripts]
 evc3d = "evc3d.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["evc3d*"]
+include = ["evc3d*", "docs.simulator"]
+
+[tool.setuptools.package-data]
+"docs.simulator" = ["*.html", "*.js", "*.css", "runtime.zip", "vendor/*", "gallery/*.json", "gallery/*.png"]

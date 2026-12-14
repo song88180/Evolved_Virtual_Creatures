@@ -21,6 +21,7 @@
           <a href="#getting-started">Getting Started</a>
           <a href="#concepts">Concepts</a>
           <a href="api.html">API Reference</a>
+          <a href="simulator/">Creature Lab</a>
           <a href="#cli-reference">CLI</a>
         </nav>
       </div>
@@ -51,6 +52,7 @@
             <div class="hero-actions" aria-label="Primary actions">
               <a class="button primary" href="api.html">Browse API</a>
               <a class="button secondary" href="#getting-started">Start Quickly</a>
+              <a class="button secondary" href="simulator/">Simulate creatures</a>
             </div>
           </div>
 
@@ -241,6 +243,11 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                   <td><code>evc3d evaluate</code></td>
                   <td>Score one genotype on the selected swimming, walking, or flying task variant.</td>
                   <td><code>--task</code> (<code>swimming_x</code>, <code>swimming_away</code>, <code>swimming_target</code>, <code>walking_x</code>, <code>walking_away</code>, <code>walking_target</code>, <code>walking_cube</code>, <code>flying_x</code>, <code>flying_away</code>), <code>--genotype</code>, <code>--episode-seconds</code>, <code>--body-count-weight</code>, <code>--self-collision</code>, <code>--disallow-collision</code>; for the target tasks, <code>--target-episodes</code>, <code>--target-distance-range</code>, <code>--target-seed</code>, <code>--reach-radius</code>; for <code>walking_cube</code>, <code>--opponent</code> (second genotype), <code>--cube-size</code>, <code>--cube-density</code>, <code>--start-gap</code>, <code>--control-distance-factor</code>, <code>--idle-stop-seconds</code>, <code>--idle-speed</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>evc3d serve</code></td>
+                  <td>Browse runs and watch simulations on your server. Install the web extra with <code>pip install -e '.[web]'</code>. Open <code>http://localhost:8080</code> or forward the port over SSH.</td>
+                  <td><code>--runs</code>, <code>--port</code>, <code>--host</code> (loopback by default, no authentication).</td>
                 </tr>
                 <tr>
                   <td><code>evc3d view</code></td>

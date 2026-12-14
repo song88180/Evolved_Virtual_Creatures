@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-engine="wasm">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Creature Lab · Evolved Virtual Creatures</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 9 16 2l13 7v14l-13 7-13-7zM3 9l13 7 13-7M16 16v14M10 6l13 7v7"/></svg>
+  <h1>Creature Lab</h1><span class="sub">Evolved Virtual Creatures</span>
+  <span id="engine">MuJoCo · WebAssembly</span>
+  <a id="docs" href="../">Docs ↗</a>
+</header>
+<main>
+  <aside>
+    <div class="tabs"><button id="galleryTab" class="active">Gallery</button><button id="runsTab" hidden>Runs</button></div>
+    <section id="gallery"></section>
+    <section id="runs" hidden>
+      <div class="row"><input id="search" type="search" placeholder="Filter runs…" aria-label="Filter runs"><button id="refresh" title="Refresh runs" aria-label="Refresh runs">↻</button></div>
+      <select aria-label="Experiment" id="run" size="5"></select>
+      <label for="checkpoint">Checkpoint</label>
+      <select id="checkpoint"></select>
+      <input type="range" aria-label="Browse saved generations" id="generation" min="0" value="0" disabled>
+      <label class="check"><input type="checkbox" id="watch"> Follow latest champion</label>
+      <div id="chart">
+        <div class="row"><label>Fitness</label><span id="gen"></span></div>
+        <canvas id="plot" width="520" height="200"></canvas>
+        <div class="legend"><span>Best <b id="best">—</b></span><span>Mean <b id="mean">—</b></span></div>
+        <label class="check"><input type="checkbox" id="showMean" checked> Show population mean</label>
+        <button id="pin" class="wide">Pin generation to compare</button>
+        <small id="comparison"></small>
+        <small id="note"></small>
+      </div>
+    </section>
+    <button id="upload" class="wide"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Load genotype JSON</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <section class="settings">
+      <label for="task">Simulation task</label>
+      <select id="task">
+        <optgroup label="Swimming"><option value="swimming_target">Swim to light</option><option value="swimming_x">Swim forward</option><option value="swimming_away">Swim away</option></optgroup>
+        <optgroup label="Walking"><option value="walking_target">Walk to light</option><option value="walking_x">Walk forward</option><option value="walking_away">Walk away</option><option value="walking_cube">Cube contest</option></optgroup>
+        <optgroup label="Flying"><option value="flying_x">Fly forward</option><option value="flying_away">Fly away</option></optgroup>
+      </select>
+      <div id="versus" hidden>
+        <label for="opponent">Opponent</label>
+        <select id="opponent"><option value="">Mirror match</option></select>
+        <button id="other" class="wide">Load opponent JSON</button>
+      </div>
+    </section>
+  </aside>
+  <article>
+    <div id="stage">
+      <canvas id="view" aria-label="3D MuJoCo simulation"></canvas>
+      <div class="title"><span id="status" role="status">Starting</span><h2 id="name"></h2><div id="taskName"></div></div>
+      <div class="buttons">
+        <button id="home" title="Frame scene" aria-label="Frame scene"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
+        <button id="follow" title="Follow creature or cube" aria-label="Follow creature or cube" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/></svg></button>
+        <button id="grid" title="Toggle grid" aria-label="Toggle grid" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/></svg></button>
+        <button id="full" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+      </div>
+      <div id="message" role="alert">Loading simulation…</div>
+      <div class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan<span id="targetHint" hidden> · Double-click to move light</span></div>
+    </div>
+    <div class="playback">
+      <button id="play" title="Play or pause (Space)" aria-label="Play or pause" disabled><svg viewBox="0 0 24 24"><path id="playIcon" d="M6 4v16l14-8z"/></svg></button>
+      <button id="reset" title="Restart simulation" aria-label="Restart simulation"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+      <button id="step" title="Pause and advance one step" aria-label="Single step"><svg viewBox="0 0 24 24"><path d="M5 5v14l10-7zM19 5v14"/></svg></button>
+      <output id="time">0.00 s</output>
+      <div class="speed"><button data-speed=".25">0.25×</button><button data-speed=".5">0.5×</button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button></div>
+    </div>
+    <footer>
+      <div>Controller<strong id="mode">—</strong></div><div>Body parts<strong id="parts">—</strong></div>
+      <div>Motors<strong id="motors">—</strong></div><div id="signalBox">Motor output<canvas id="signals" width="460" height="60"></canvas></div>
+    </footer>
+  </article>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

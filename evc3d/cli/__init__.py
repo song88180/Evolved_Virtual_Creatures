@@ -7,6 +7,7 @@ Usage::
     evc3d mutate   [options]   # write a randomly mutated copy of a genotype
     evc3d build    [options]   # write the MuJoCo XML for a genotype
     evc3d view     [options]   # watch a genotype live, or record it with --mp4
+    evc3d serve    [options]   # explore runs in a browser
 
 Each subcommand lives in its own module (``evc3d.cli.<command>``) and exposes
 ``add_parser``, ``validate`` and ``run``. Shared option groups are in
@@ -39,7 +40,7 @@ def _configure_rendering_backend(argv: Sequence[str]) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from . import build, evaluate, evolve, mutate, view
+    from . import build, evaluate, evolve, mutate, serve, view
 
     parser = argparse.ArgumentParser(
         prog="evc3d",
@@ -50,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="COMMAND",
     )
-    for module in (evolve, evaluate, mutate, build, view):
+    for module in (evolve, evaluate, mutate, build, view, serve):
         subparser = module.add_parser(subparsers)
         subparser.set_defaults(
             _run=module.run,

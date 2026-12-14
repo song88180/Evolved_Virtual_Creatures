@@ -68,10 +68,54 @@ evc3d evolve --help
 | `evc3d mutate` | Write a randomly mutated copy of a genotype. |
 | `evc3d build` | Write the MuJoCo XML scene for a genotype. |
 | `evc3d view` | Watch a genotype perform its task in an interactive window, or record it with `--mp4`. |
+| `evc3d serve` | Explore runs and watch live MuJoCo simulations in your browser. |
 
 Options are grouped by purpose in each command's `--help`: *environment* (task, fluid, collision, size limit), *scoring* (episode duration and fitness penalties), and *mutation* (which mutations are allowed).
 
 ## Usage
+
+### Creature Lab in a browser
+
+From the project root, install the optional web dependencies once and start the viewer.
+
+```bash
+conda run -n mujoco --no-capture-output python -m pip install -e '.[web]'
+conda run -n mujoco --no-capture-output python -m evc3d serve --port 8080
+```
+
+Open [localhost:8080](http://localhost:8080). For a remote workstation, run
+`ssh -N -L 8080:127.0.0.1:8080 user@server` on your laptop, then open that same URL.
+The server binds to loopback by default. It has no authentication or TLS.
+Only set `--host` to a LAN address on a trusted network. Anyone who can
+reach the server can see run names and metrics and run simulations.
+
+- **Gallery** includes five evolved specimens. You can also load a genotype
+  JSON file and choose any of the nine tasks. A cube contest defaults to a
+  mirror match. Choose a second specimen or load another JSON as the opponent.
+- **Runs** searches the directory tree under `--runs` (default `runs/`).
+  Select a run, then choose a checkpoint or click its fitness plot to load the
+  nearest saved generation. Pin a generation to compare its best fitness with
+  another. Hide the population mean to see smaller changes in the best score.
+  Follow latest champion checks for new results every five seconds.
+- **Controls** include pause, single step, restart, speed, camera tracking,
+  grid and fullscreen. Drag to orbit, right-drag to pan, and scroll to zoom.
+  Double-click to move the light in a target task. Walkers aim on a horizontal
+  plane. Swimmers aim on a plane through the target facing the camera.
+
+Each tab runs an independent simulation, paced by the browser. Native mode
+uses Python MuJoCo on the host and sends poses to the browser over WebSocket.
+The plots show recorded evolution scores. A live session can continue beyond
+the scored episode and shows one target or opponent at a time. Run selections
+use recorded task overrides, generation schedules and champion verification
+settings with the current task defaults. Gallery specimens, uploads and switches to another task use four
+physics substeps per control step. Older files must be compatible with the
+current genotype loader.
+
+The [static simulator](docs/simulator/) also runs on GitHub Pages alongside
+the documentation. It runs MuJoCo and the Python controllers in a browser
+worker and loads its WebAssembly dependencies from jsDelivr. It requires
+WebGL 2 and an internet connection. Local files stay in the browser in this
+mode. See [the site notes](docs/README.md) for packaging and provenance.
 
 ### Evolving creatures
 

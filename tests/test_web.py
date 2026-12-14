@@ -1,0 +1,109 @@
+"""Coverage for the two shared simulation paths and read-only run browser."""
+
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from evc3d.cli import parse_args
+from evc3d.evolution_tasks import task_definition, task_names
+from evc3d.web import _catalog, _history, _load
+from evc3d.web_scene import WebScene, _read_upload
+
+ROOT = Path(__file__).resolve().parents[1]
+GALLERY = ROOT / "docs" / "simulator" / "gallery"
+
+
+def test_serve_cli():
+    args = parse_args(["serve"])
+    assert (args.host, args.port, args.runs) == ("127.0.0.1", 8080, Path("runs"))
+    with pytest.raises(SystemExit):
+        parse_args(["serve", "--port", "65536"])
+
+
+@pytest.mark.parametrize("task", task_names())
+def test_scene_for_all_tasks(task, tmp_path):
+    genotype = json.loads((GALLERY / "ray.json").read_text())
+    if task == "walking_cube":
+        genotype = json.loads((GALLERY / "cube.json").read_text())
+    session = _load(tmp_path, {"source": {"genotype": genotype}, "task": task})
+    initial = session.initial()
+    assert len(initial["geometry"]) == len(initial["poses"]) > 0
+    if task == "walking_cube":
+        assert {item[2] for item in initial["geometry"]} == {"a", "b", "cube"}
+    if task.endswith("_target"):
+        assert session.advance(0, [2, 1, 3])["light"] == [2, 1, 3]
+    else:
+        with pytest.raises(ValueError):
+            session.advance(0, [2, 1, 3])
+    frame = session.advance(2)
+    assert frame["time"] == pytest.approx(initial["dt"] * 2)
+    assert len(frame["signals"]) == initial["motors"]
+    json.dumps([initial, frame], allow_nan=False)
+    with pytest.raises(ValueError):
+        session.advance(26)
+
+
+def test_sine_upload_session_isolation():
+    upload = json.loads((GALLERY / "ray.json").read_text())
+    upload["control_mode"] = "sine"
+    genotype = _read_upload(upload)
+    task = task_definition("swimming_x")
+    a, b = WebScene(task, genotype), WebScene(task, genotype)
+    assert a.initial()["mode"] == "sine"
+    a.advance(3)
+    assert b.initial()["time"] == 0
+
+
+def test_nested_runs_and_incomplete_metrics(tmp_path):
+    directory = tmp_path / "batch" / "seed1"
+    checkpoints = directory / "generation_bests"
+    checkpoints.mkdir(parents=True)
+    (directory / "config.json").write_text(json.dumps(dict(
+        task="walking_x", physics_substeps=2, seed=1, generations=10,
+        gradual_gravity_change=[-1, -9],
+    )))
+    for name in ("best_genotype", "latest_best_genotype", "generation_bests/generation_0005"):
+        (directory / (name + ".json")).write_bytes((GALLERY / "racer.json").read_bytes())
+    (directory / "metrics.jsonl").write_text(
+        '{"generation":5,"best_fitness":1.2,"mean_fitness":0.5}\n{"generation":'
+    )
+    assert [run["id"] for run in _catalog(tmp_path)] == ["batch/seed1"]
+    history = _history(directory)
+    assert history["rows"] == [[5, 1.2, .5]]
+    assert history["checkpoints"] == [5]
+    for key in (5, "latest", "best"):
+        session = _load(tmp_path, dict(task="walking_x", source=dict(run="batch/seed1", key=key)))
+        assert session.definition.environment.physics_substeps == 2
+        assert session.definition.environment.gravity == -5
+    config = json.loads((directory / "config.json").read_text())
+    config.update(verify_top=1, verify_substeps=4, verify_integrator="RK4")
+    (directory / "config.json").write_text(json.dumps(config))
+    session = _load(tmp_path, dict(task="walking_x", source=dict(run="batch/seed1", key=5)))
+    assert session.definition.environment.physics_substeps == 8
+    assert session.definition.environment.integrator == "RK4"
+    assert task_definition("walking_x").environment.physics_substeps == 1
+
+
+def test_run_paths_are_confined(tmp_path):
+    root = tmp_path / "runs"
+    root.mkdir()
+    (root / "link").symlink_to(tmp_path, target_is_directory=True)
+    (root / "config.json").write_text('{"task":"walking_x"}')
+    (root / "best_genotype.json").symlink_to(tmp_path / "outside")
+    for path in ("../", "link", str(tmp_path), "."):
+        with pytest.raises(ValueError, match="Invalid run path"):
+            _load(root, dict(task="walking_x", source=dict(run=path, key="best")))
+
+
+def test_static_runtime_contains_only_simulation_sources():
+    with ZipFile(GALLERY.parent / "runtime.zip") as archive:
+        names = archive.namelist()
+        assert "evc3d/web_scene.py" in names
+        assert "evc3d/web.py" not in names
+        for name in names:
+            assert name.startswith("evc3d/") and name.endswith(".py")
+            assert archive.read(name) == (ROOT / name).read_bytes(), (
+                "Refresh the static viewer with python tools/build_web_runtime.py"
+            )

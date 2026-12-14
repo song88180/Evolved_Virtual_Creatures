@@ -1059,6 +1059,75 @@
     },
     "Exceptions": {}
   },
+  "evc3d.cli.serve": {
+    "Overview": {
+      "Purpose": "Register and start the optional evc3d serve web viewer.",
+      "Related_Modules": ["evc3d.cli", "evc3d.web"]
+    },
+    "Functions": {
+      "add_parser": {
+        "Signature": "add_parser(subparsers)",
+        "Purpose": "Register serve with the CLI.",
+        "Parameters": {"subparsers": {"Description": "The CLI subparser group."}}
+      },
+      "validate": {
+        "Signature": "validate(args)",
+        "Purpose": "Validate the port and run directory.",
+        "Parameters": {"args": {"Description": "Parsed serve options."}}
+      },
+      "run": {
+        "Signature": "run(args)",
+        "Purpose": "Serve the browser viewer until interrupted.",
+        "Parameters": {"args": {"Description": "Validated serve options."}}
+      }
+    }
+  },
+  "evc3d.web": {
+    "Overview": {
+      "Purpose": "Serve Creature Lab, the read-only run catalog and a separate simulation for each WebSocket.",
+      "Related_Modules": ["evc3d.web_scene", "evc3d.cli.serve"]
+    },
+    "Functions": {
+      "create_app": {
+        "Signature": "create_app(runs, host='127.0.0.1')",
+        "Purpose": "Create the FastAPI application. Requires the web extra.",
+        "Parameters": {
+          "runs": {"Description": "Root directory of evolution runs."},
+          "host": {"Default": "'127.0.0.1'", "Description": "Bind address used to check HTTP hosts."}
+        }
+      }
+    }
+  },
+  "evc3d.web_scene": {
+    "Overview": {
+      "Purpose": "Convert a live simulation to geometry, world transforms and motor values for the browser.",
+      "Related_Modules": ["evc3d.scene", "evc3d.web"]
+    },
+    "Classes": {
+      "WebScene": {
+        "Purpose": "Own a prepared scene for one viewer.",
+        "Constructor": {
+          "Signature": "WebScene(definition, genotype, opponent=None)",
+          "Parameters": {
+            "definition": {"Description": "Task and environment."},
+            "genotype": {"Description": "Creature to simulate."},
+            "opponent": {"Default": "None", "Description": "Optional contest opponent."}
+          }
+        },
+        "Methods": {
+          "initial": {"Signature": "initial()", "Purpose": "Return scene geometry and current frame.", "Parameters": {}},
+          "advance": {
+            "Signature": "advance(steps, light=None)",
+            "Purpose": "Return a frame after stepping the controllers and physics.",
+            "Parameters": {
+              "steps": {"Description": "Number of control steps from 0 to 25."},
+              "light": {"Default": "None", "Description": "Optional world position of the target."}
+            }
+          }
+        }
+      }
+    }
+  },
   "evc3d.cli": {
     "Overview": {
       "Purpose": "The `evc3d` command (`evc3d <command>`, also `python -m evc3d`). Every subcommand module (`evc3d.cli.evolve`, `evaluate`, `mutate`, `build`, `view`) follows one pattern: `add_parser(subparsers)` defines its options from the shared groups in evc3d.cli.args, `validate(args)` raises ValueError for invalid combinations (reported as usage errors), `run(args)` does the work, and `parse_args(argv)` / `main(argv)` parse or run that subcommand alone. Use `evc3d <command> --help` for each command's options.",
