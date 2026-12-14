@@ -196,7 +196,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         "--verify-substeps",
         type=int,
         default=DEFAULT_VERIFY_SUBSTEPS,
-        help="Physics steps per control step when verifying (see --verify-top).",
+        help="Multiply the task's physics substeps by this factor when verifying (see --verify-top).",
     )
     group.add_argument(
         "--verify-integrator",

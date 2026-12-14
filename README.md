@@ -90,7 +90,7 @@ Only set `--host` to a LAN address on a trusted network. Anyone who can
 reach the server can see run names and metrics and run simulations.
 
 - **Gallery** includes five evolved specimens. You can also load a genotype
-  JSON file and choose any of the nine tasks. A cube contest defaults to a
+  JSON file and choose any of the ten tasks. A cube contest defaults to a
   mirror match. Choose a second specimen or load another JSON as the opponent.
 - **Runs** searches the directory tree under `--runs` (default `runs/`).
   Select a run, then choose a checkpoint or click its fitness plot to load the
@@ -219,10 +219,27 @@ The available locomotion tasks are:
 | --- | --- |
 | `swimming_x` | Swim in the positive x direction. |
 | `swimming_away` | Swim away from the starting point. |
+| `swimming_target` | Swim toward a light and stay near it. |
 | `walking_x` | Walk in the positive x direction. |
 | `walking_away` | Walk away from the starting point. |
+| `walking_jump` | Maximize the rise of the center of mass from takeoff to the peak of a jump. |
+| `walking_target` | Walk toward a light and stay near it. |
+| `walking_cube` | Compete with another walker for control of a cube. |
 | `flying_x` | Fly in the positive x direction. |
 | `flying_away` | Fly away from the starting point. |
+
+For `walking_jump`, the creature settles for one second on the walking floor
+under Earth gravity. Each jump starts at the last instant of floor contact.
+Default fitness is the largest airborne rise in meters, or zero if the
+creature stays grounded. Each motor is limited to 20 N·m of torque or
+20 N of slide force. The other walking tasks keep their original motor settings.
+
+Try the two-legged jumper with these commands.
+
+```bash
+evc3d evaluate --task walking_jump --genotype examples/jumper_sine.json
+evc3d evolve --task walking_jump --genotype examples/jumper_sine.json --population-size 32 --generations 20
+```
 
 You can customize new tasks by adding task-specifying .py files in [`evc3d/evolution_tasks/`](evc3d/evolution_tasks)
 

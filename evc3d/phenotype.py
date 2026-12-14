@@ -454,6 +454,13 @@ class PhenotypeBuilder:
 
         motor_gear = incoming_conn.motor_gear if incoming_conn else 10.0
         ctrlrange = incoming_conn.ctrlrange if incoming_conn else (-1.0, 1.0)
+        # Both gear and control range evolve. Limit their product in the
+        # generated model so scoring, playback and exported XML agree.
+        limit = self.environment.max_motor_effort
+        if limit is not None:
+            peak_control = max(abs(value) for value in ctrlrange)
+            if abs(motor_gear) * peak_control > limit:
+                motor_gear = math.copysign(limit / peak_control, motor_gear)
         control_mode = self.genotype.control_mode
         control_amp = incoming_conn.control_amp if incoming_conn else 0.5
         # Sine angular frequency in rad/s: base rate times the connection's multiplier.

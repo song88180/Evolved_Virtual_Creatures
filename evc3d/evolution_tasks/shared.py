@@ -66,6 +66,8 @@ class RolloutPolicy:
     # depends on the opponent, so a population is scored by
     # ``evc3d.competition`` and one genotype alone cannot be (``evaluate_task``).
     contest: bool = False
+    # Measure the greatest center-of-mass rise after leaving the floor.
+    track_jump_height: bool = False
 
 
 @dataclass

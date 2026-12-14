@@ -334,6 +334,25 @@ class _FloorContactTracker:
             self.contact_position = _creature_center_of_mass(model, data)
 
 
+class _JumpHeightTracker:
+    """Measure each jump from the last grounded sample to its airborne peak."""
+
+    def __init__(self, model, data):
+        self.floor_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        self.takeoff_height: float | None = None
+        self.jump_height = 0.0
+        self.update(model, data)
+
+    def update(self, model, data) -> None:
+        # In a single-creature rollout the world subtree contains only the
+        # creature's mass. MuJoCo already computes its center at every step.
+        height = float(data.subtree_com[0, 2])
+        if self.floor_id >= 0 and has_floor_contact(model, data, self.floor_id):
+            self.takeoff_height = height
+        elif self.takeoff_height is not None:
+            self.jump_height = max(self.jump_height, height - self.takeoff_height)
+
+
 class _TargetTracker:
     """Track the center of mass's distance to the target (``light_source``).
 
@@ -468,7 +487,7 @@ def _run_episode(
     step; see ``EnvironmentFamily.physics_substeps``).
 
     The metrics cover everything the rollout can measure (distances, speeds,
-    energy, drift, height loss, first floor contact); each task's result type
+    energy, drift, height loss, jump height, first floor contact); each task's result type
     keeps the fields it declares. ``mean_upright_error`` is reported only when
     ``root_body_name`` is given. Disqualifications (self-collision, instability,
     a walking creature dropping too low) return a reason string instead.
@@ -495,6 +514,7 @@ def _run_episode(
         else None
     )
     upright = _UprightTracker.for_body(model, root_body_name)
+    jump = _JumpHeightTracker(model, data) if policy.track_jump_height else None
     target = (
         _TargetTracker(
             model,
@@ -537,6 +557,8 @@ def _run_episode(
             return task_shared.DISALLOWED_COLLISION_REASON
         if floor is not None:
             floor.update(model, data)
+        if jump is not None:
+            jump.update(model, data)
         failure = simulation_failure_reason(data, previous_time, config)
         if failure is not None:
             return failure
@@ -553,6 +575,11 @@ def _run_episode(
             target.update(data, _creature_center_of_mass(model, data))
         sample_count += 1
 
+    if jump is not None:
+        # mj_step can leave contacts and derived positions one step behind.
+        # Include a peak reached on the final integration step.
+        mujoco.mj_forward(model, data)
+        jump.update(model, data)
     final_center_of_mass = _creature_center_of_mass(model, data)
     first_contact_time = floor.first_contact_time if floor is not None else None
     measured_position = final_center_of_mass
@@ -586,6 +613,8 @@ def _run_episode(
         / simulated_seconds,
         first_ground_contact_time=first_contact_time,
     )
+    if jump is not None:
+        metrics["jump_height"] = jump.jump_height
     if target is not None:
         metrics.update(target.metrics())
         # Final center-of-mass displacement, so evaluate_task can compare the

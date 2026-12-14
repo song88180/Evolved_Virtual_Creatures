@@ -55,6 +55,8 @@ class EnvironmentFamily:
     # (after settle_seconds), just before the episode starts; walkers place
     # their targets here so they are centred where the episode really starts.
     settled_callback: Callable | None = None
+    # Maximum absolute torque (N m) or slide force (N) per actuator.
+    max_motor_effort: float | None = None
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.isidentifier():
@@ -81,6 +83,10 @@ class EnvironmentFamily:
             raise ValueError("initial_root_position must contain three values")
         if self.initial_floor_clearance is not None and self.initial_floor_clearance < 0:
             raise ValueError("initial_floor_clearance must be non-negative")
+        if self.max_motor_effort is not None and (
+            not math.isfinite(self.max_motor_effort) or self.max_motor_effort <= 0
+        ):
+            raise ValueError("max_motor_effort must be finite and positive")
         collision_bits = (
             self.creature_contype,
             self.creature_conaffinity,

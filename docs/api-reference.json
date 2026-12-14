@@ -953,6 +953,7 @@
         "evc3d.evolution_tasks.swimming_target",
         "evc3d.evolution_tasks.walking_x",
         "evc3d.evolution_tasks.walking_away",
+        "evc3d.evolution_tasks.walking_jump",
         "evc3d.evolution_tasks.walking_target",
         "evc3d.evolution_tasks.flying_x",
         "evc3d.evolution_tasks.flying_away",
@@ -2191,7 +2192,7 @@
       "EnvironmentFamily": {
         "Purpose": "Declarative MuJoCo physics and initial placement for one task.",
         "Constructor": {
-          "Signature": "EnvironmentFamily(name: str = 'swimming', timestep: float = 0.01, gravity: float = 0.0, fluid_density: float | None = 1000.0, fluid_viscosity: float | None = 0.001, fluid_shape: str | None = None, fluid_coef: Sequence[float] | None = None, body_density: float = 500.0, body_friction: Sequence[float] = (1.0, 0.5, 0.5), creature_contype: int = 0, creature_conaffinity: int = 0, self_collision_contype: int = 2, self_collision_conaffinity: int = 2, floor_position: Sequence[float] = (0.0, 0.0, -0.05), floor_size: Sequence[float] = (5.0, 5.0, 0.1), floor_contype: int = 0, floor_conaffinity: int = 0, initial_root_position: Sequence[float] = (0.0, 0.0, 0.6), initial_floor_clearance: float | None = None, integrator: str = 'Euler', physics_substeps: int = 1, supports_scheduled_gravity: bool = False, light_source: bool = False, initialization_callback: Callable | None = None, settled_callback: Callable | None = None) -> None",
+          "Signature": "EnvironmentFamily(name: str = 'swimming', timestep: float = 0.01, gravity: float = 0.0, fluid_density: float | None = 1000.0, fluid_viscosity: float | None = 0.001, fluid_shape: str | None = None, fluid_coef: Sequence[float] | None = None, body_density: float = 500.0, body_friction: Sequence[float] = (1.0, 0.5, 0.5), creature_contype: int = 0, creature_conaffinity: int = 0, self_collision_contype: int = 2, self_collision_conaffinity: int = 2, floor_position: Sequence[float] = (0.0, 0.0, -0.05), floor_size: Sequence[float] = (5.0, 5.0, 0.1), floor_contype: int = 0, floor_conaffinity: int = 0, initial_root_position: Sequence[float] = (0.0, 0.0, 0.6), initial_floor_clearance: float | None = None, integrator: str = 'Euler', physics_substeps: int = 1, supports_scheduled_gravity: bool = False, light_source: bool = False, initialization_callback: Callable | None = None, settled_callback: Callable | None = None, max_motor_effort: float | None = None) -> None",
           "Parameters": {
             "name": {"Type": "str", "Default": "'swimming'", "Description": "Gene or object name."},
             "timestep": {"Type": "float", "Default": "0.01", "Description": "Physics timestep in seconds."},
@@ -2217,7 +2218,8 @@
             "supports_scheduled_gravity": {"Type": "bool", "Default": "False", "Description": "Whether evolve --gradual-gravity-change is allowed."},
             "light_source": {"Type": "bool", "Default": "False", "Description": "Emit the light_source site that eyes sense; the task's initialization_callback places it each episode."},
             "initialization_callback": {"Type": "Callable | None", "Default": "None", "Description": "Optional task-specific placement callback (model, data, config) -> failure or None."},
-            "settled_callback": {"Type": "Callable | None", "Default": "None", "Description": "Like initialization_callback, but called by start_episode once the creature has settled (after settle_seconds), just before the episode starts; walking_target places its light source here."}
+            "settled_callback": {"Type": "Callable | None", "Default": "None", "Description": "Like initialization_callback, but called by start_episode once the creature has settled (after settle_seconds), just before the episode starts; walking_target places its light source here."},
+            "max_motor_effort": {"Type": "float | None", "Default": "None", "Description": "Optional positive limit on each motor's absolute torque in N·m or slide force in N. The builder reduces gear as needed for the full control range."}
           },
           "Raises": []
         },
@@ -2444,14 +2446,15 @@
       "RolloutPolicy": {
         "Purpose": "Declarative simulation behavior used by the shared evaluation engine.",
         "Constructor": {
-          "Signature": "RolloutPolicy(passive_baseline: 'bool' = False, track_floor_contact: 'bool' = False, track_root_upright: 'bool' = False, horizontal_origin_distance: 'bool' = False, track_target: 'bool' = False, contest: 'bool' = False) -> None",
+          "Signature": "RolloutPolicy(passive_baseline: 'bool' = False, track_floor_contact: 'bool' = False, track_root_upright: 'bool' = False, horizontal_origin_distance: 'bool' = False, track_target: 'bool' = False, contest: 'bool' = False, track_jump_height: 'bool' = False) -> None",
           "Parameters": {
             "passive_baseline": {"Type": "bool", "Default": "False", "Description": "Also run a zero-control episode for a fitness-gain comparison."},
             "track_floor_contact": {"Type": "bool", "Default": "False", "Description": "Measure distance until first floor contact."},
             "track_root_upright": {"Type": "bool", "Default": "False", "Description": "Track the root's upright error."},
             "horizontal_origin_distance": {"Type": "bool", "Default": "False", "Description": "Ignore vertical displacement in distances."},
             "track_target": {"Type": "bool", "Default": "False", "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."},
-            "contest": {"Type": "bool", "Default": "False", "Description": "Head-to-head contest: two creatures share one simulation (evc3d.match) and fitness_callback(config, own_metrics, opponent_metrics) scores one against the other, so a population is scored by evc3d.competition and evaluate_task refuses a single genotype."}
+            "contest": {"Type": "bool", "Default": "False", "Description": "Head-to-head contest: two creatures share one simulation (evc3d.match) and fitness_callback(config, own_metrics, opponent_metrics) scores one against the other, so a population is scored by evc3d.competition and evaluate_task refuses a single genotype."},
+            "track_jump_height": {"Type": "bool", "Default": "False", "Description": "Measure the greatest airborne rise of the center of mass above its height at the last floor contact."}
           },
           "Raises": []
         },
@@ -3652,6 +3655,28 @@
         "Constructor": {"Signature": "WalkingAwayEvaluationResult(...)"},
         "Attributes": {},
         "Methods": {}
+      }
+    },
+    "Functions": {},
+    "Exceptions": {}
+  },
+  "evc3d.evolution_tasks.walking_jump": {
+    "Overview": {
+      "Purpose": "Score the best vertical jump on the walking floor under Earth gravity. The environment uses four physics substeps and limits each motor to 20 N·m or 20 N.",
+      "Main_Use_Cases": ["Evolve a jumper from examples/jumper_sine.json"],
+      "Related_Modules": ["evc3d.evolution_tasks.families", "evc3d.evolution_tasks.shared", "evc3d.evaluation"]
+    },
+    "Classes": {
+      "WalkingJumpEvaluationConfig": {
+        "Purpose": "Inherits WalkingConfig with the final height threshold and all penalty weights set to zero. Default fitness equals jump_height in meters.",
+        "Example": "config = WalkingJumpEvaluationConfig(episode_seconds=3.0)"
+      },
+      "WalkingJumpEvaluationResult": {
+        "Purpose": "Jump height and the shared locomotion metrics.",
+        "Attributes": {
+          "jump_height": {"Type": "float", "Description": "Best rise in meters from the last grounded sample to an airborne peak, or zero if there was no jump."},
+          "height_loss": {"Type": "float", "Description": "Decrease in center-of-mass height over the episode, clamped at zero."}
+        }
       }
     },
     "Functions": {},

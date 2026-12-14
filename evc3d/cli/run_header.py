@@ -79,6 +79,8 @@ def format_run_header(
         _row("Initial root pos", env("initial_root_position")),
         _row("Floor clearance", env("initial_floor_clearance")),
     ]
+    if environment.max_motor_effort is not None:
+        lines.append(_row("Max motor effort", env("max_motor_effort")))
     if args.gradual_gravity_change is not None:
         start, end = args.gradual_gravity_change
         lines.append(_row("Gravity schedule", f"{start} -> {end} over {args.generations} generations"))
@@ -128,7 +130,7 @@ def format_run_header(
             f"Initial : {args.initial_mutations}",
         ),
         _row("Workers", f"{worker_count} processes"),
-        _row("Verification", _verification_policy(args)),
+        _row("Verification", _verification_policy(args, environment.physics_substeps)),
         _row("Eye evolution", "on" if args.eye_evolution else "off"),
     ]
     if hasattr(config, "target_seed"):
@@ -151,13 +153,13 @@ def format_run_header(
     return "\n".join(lines)
 
 
-def _verification_policy(args: argparse.Namespace) -> str:
+def _verification_policy(args: argparse.Namespace, physics_substeps: int) -> str:
     verify_top = getattr(args, "verify_top", 0)
     if not verify_top:
         return "off"
     return (
         f"top {verify_top} re-scored with {args.verify_integrator}, "
-        f"{args.verify_substeps} substeps per control step"
+        f"{physics_substeps * args.verify_substeps} substeps per control step"
     )
 
 

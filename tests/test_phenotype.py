@@ -73,6 +73,26 @@ def test_neural_hinge_joint_uses_wide_symmetric_range():
     assert _vector(joint, "range") == pytest.approx((-90.0, 90.0))
 
 
+@pytest.mark.parametrize("joint_type", ["hinge", "ball", "slide"])
+@pytest.mark.parametrize("gear", [3.0, 100.0, -100.0])
+def test_jump_motor_limit_respects_control_range_and_preserves_genes(joint_type, gear):
+    genotype = load_genotype_from_json("examples/jumper_sine.json")
+    genotype.nodes["leg"].joint_type = joint_type
+    connection = genotype.connections["push"]
+    connection.motor_gear = gear
+    connection.ctrlrange = (-4.0, 2.0)
+    for task, expected in (("walking_jump", min(abs(gear) * 4, 20)), ("walking_x", abs(gear) * 4)):
+        xml = PhenotypeBuilder(genotype, make_definition(task)).build()
+        model = mujoco.MjModel.from_xml_string(xml)
+        peak = np.linalg.norm(model.actuator_gear, axis=1) * np.max(
+            np.abs(model.actuator_ctrlrange), axis=1
+        )
+        assert model.nu == 2
+        assert peak == pytest.approx([expected, expected])
+    assert connection.motor_gear == gear
+    assert connection.ctrlrange == (-4.0, 2.0)
+
+
 def test_global_control_frequency_scales_actuator_controllers():
     genotype = build_genotype(
         "body",

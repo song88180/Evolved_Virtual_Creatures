@@ -936,6 +936,25 @@ def test_evolve_prints_run_header_and_saves_run_info(tmp_path, capsys):
     assert json.loads((run_dir / "config.json").read_text())["title"] == "header test"
 
 
+def test_walking_jump_reports_height_and_verified_physics(tmp_path, capsys):
+    options = [
+        "--task", "walking_jump", "--genotype", "examples/jumper_sine.json",
+        "--episode-seconds", "1",
+    ]
+    cli.main(["evaluate", *options])
+    assert "Jump height (m):" in capsys.readouterr().out
+
+    cli.main([
+        "evolve", *options, "--population-size", "1", "--generations", "0",
+        "--elite-count", "1", "--threads", "1", "--output-dir", str(tmp_path),
+    ])
+    header = (tmp_path / "run_info.txt").read_text()
+    assert "Max motor effort" in header
+    assert "RK4, 16 substeps per control step" in header
+    row = json.loads((tmp_path / "metrics.jsonl").read_text())
+    assert row["best_fitness"] == row["best_metrics"]["jump_height"] > 0.0
+
+
 def test_evolve_default_title_matches_run_name_format(tmp_path):
     args = evolve_cli.parse_args(
         ["--generations", "0", "--population-size", "2", "--elite-count", "1",

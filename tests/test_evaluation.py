@@ -71,6 +71,12 @@ from evc3d.evolution_tasks.walking_cube import (
     WalkingCubeEvaluationResult,
     fitness_callback as walking_cube_fitness,
 )
+from evc3d.evolution_tasks.walking_jump import (
+    WalkingJumpEvaluationConfig,
+    WalkingJumpEvaluationResult,
+    TASK_ENVIRONMENT as WALKING_JUMP_ENVIRONMENT,
+    fitness_callback as walking_jump_fitness,
+)
 from evc3d.evolution_tasks.walking_target import (
     WalkingTargetEvaluationConfig,
     WalkingTargetEvaluationResult,
@@ -196,6 +202,9 @@ def _neural_single_motor_model(neural_b2):
         ({"fluid_coef": (1.0, 2.0)}, "fluid_coef"),
         ({"body_friction": (1.0, 2.0)}, "body_friction"),
         ({"initial_floor_clearance": -1.0}, "initial_floor_clearance"),
+        ({"max_motor_effort": 0.0}, "max_motor_effort"),
+        ({"max_motor_effort": math.inf}, "max_motor_effort"),
+        ({"max_motor_effort": math.nan}, "max_motor_effort"),
     ),
 )
 def test_environment_rejects_invalid_physics_settings(kwargs, message):
@@ -234,6 +243,12 @@ def test_task_registry_covers_every_task_and_config():
             WalkingAwayEvaluationResult,
             walking_away_fitness,
             WALKING_AWAY_ENVIRONMENT,
+        ),
+        "walking_jump": (
+            WalkingJumpEvaluationConfig,
+            WalkingJumpEvaluationResult,
+            walking_jump_fitness,
+            WALKING_JUMP_ENVIRONMENT,
         ),
         "walking_target": (
             WalkingTargetEvaluationConfig,
@@ -289,7 +304,7 @@ def test_evaluation_module_lazily_loads_builtin_tasks():
         "assert not shared.TASK_REGISTRY; "
         "assert tasks.task_names() == "
         "('swimming_x', 'swimming_away', 'swimming_target', 'walking_x', "
-        "'walking_away', 'walking_target', "
+        "'walking_away', 'walking_jump', 'walking_target', "
         "'flying_x', 'flying_away', 'walking_cube')"
     )
     subprocess.run([sys.executable, "-c", script], check=True)
@@ -314,6 +329,7 @@ def test_evolution_tasks_package_import_has_no_registration_side_effect():
         "swimming_target",
         "walking_x",
         "walking_away",
+        "walking_jump",
         "walking_target",
         "flying_x",
         "flying_away",
@@ -1732,6 +1748,41 @@ def test_walking_away_fitness_maximizes_average_origin_speed():
     assert result.origin_distance >= abs(result.forward_distance)
 
 
+def test_jump_height_counts_only_airborne_rise_since_each_takeoff(monkeypatch):
+    model, data = placed_walker(make_definition("walking_jump"))
+    grounded = False
+    monkeypatch.setattr(evaluation, "has_floor_contact", lambda *_: grounded)
+    tracker = evaluation._JumpHeightTracker(model, data)
+    for grounded, height in (
+        (False, 2.0),  # No takeoff yet.
+        (True, 0.2),
+        (True, 0.8),   # Straightening the legs on the ground.
+        (False, 1.1),
+        (True, 0.2),
+        (False, 0.7),  # Higher jump despite a lower absolute peak.
+        (False, 0.4),
+        (True, 0.2),
+    ):
+        data.subtree_com[0, 2] = height
+        tracker.update(model, data)
+    assert tracker.jump_height == pytest.approx(0.5)
+
+
+def test_walking_jump_fitness_is_peak_height_and_requires_liftoff():
+    definition = make_definition("walking_jump", episode_seconds=1.0)
+    assert definition.environment == replace(
+        WALKING_X_ENVIRONMENT, name="walking_jump", max_motor_effort=20.0, physics_substeps=4
+    )
+    genotype = load_genotype_from_json("examples/jumper_sine.json")
+    result = evaluate_task(genotype, definition)
+    assert not result.build_failed and not result.disqualified
+    assert result.fitness == result.jump_height > 0.01
+
+    genotype.connections["push"].control_amp = 0.0
+    stationary = evaluate_task(genotype, definition)
+    assert stationary.fitness == stationary.jump_height == 0.0
+
+
 def test_start_rules_are_enforced_for_scoring_and_skipped_for_viewing():
     definition = make_definition("walking_x", max_creature_height=0.01)
 
@@ -1773,6 +1824,7 @@ ALL_TASK_CONFIGS = [
     SwimmingAwayEvaluationConfig,
     WalkingEvaluationConfig,
     WalkingAwayEvaluationConfig,
+    WalkingJumpEvaluationConfig,
     FlyingEvaluationConfig,
     FlyingAwayEvaluationConfig,
 ]
