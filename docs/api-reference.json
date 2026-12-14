@@ -669,10 +669,12 @@
       "PhenotypeBuilder": {
         "Purpose": "Builds MuJoCo MJCF XML from a validated genotype graph.",
         "Constructor": {
-          "Signature": "PhenotypeBuilder(genotype: Genotype, definition: TaskDefinition)",
+          "Signature": "PhenotypeBuilder(genotype: 'Genotype', definition: 'TaskDefinition', name_prefix: 'str' = '', collision_bits: 'Tuple[int, int] | None' = None)",
           "Parameters": {
             "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype graph to expand."},
-            "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Task to build for. Supplies the body limit (config.max_body_count), the physical environment, and the collision rule: self-collision is enabled when config.self_collision or config.disallow_collision is set."}
+            "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Task to build for. Supplies the body limit (config.max_body_count), the physical environment, and the collision rule: self-collision is enabled when config.self_collision or config.disallow_collision is set."},
+            "name_prefix": {"Type": "str", "Default": "''", "Description": "Starts every body, joint, and motor name, so several creatures can share one model (a contest uses a_ and b_)."},
+            "collision_bits": {"Type": "Tuple[int, int] | None", "Default": "None", "Description": "Optional (contype, conaffinity) for this creature's geoms in place of the environment's, set on each geom."}
           },
           "Raises": ["ValueError"]
         },
@@ -688,13 +690,18 @@
           "motor_counter": {"Type": "int", "Description": "Counter used for unique motor names."},
           "mujoco_xml": {"Type": "Optional[xml.etree.ElementTree.Element]", "Description": "Root MJCF element during build."},
           "actuator_xml": {"Type": "Optional[xml.etree.ElementTree.Element]", "Description": "MJCF actuator section during build."},
-          "actuator_controllers": {"Type": "List[ActuatorController]", "Description": "Controller metadata generated during build."}
+          "actuator_controllers": {"Type": "List[ActuatorController]", "Description": "Controller metadata generated during build."},
+          "name_prefix": {"Type": "str", "Description": "Prefix of every generated name."},
+          "collision_bits": {"Type": "tuple[int, int] | None", "Description": "Collision bits overriding the environment's, or None."}
         },
         "Methods": {
           "build": {
-            "Signature": "build() -> str",
-            "Purpose": "Validate graph, build MJCF elements, populate actuator_controllers, and return XML text.",
-            "Parameters": {},
+            "Signature": "build(companions: \"Sequence['PhenotypeBuilder']\" = (), arena: 'Callable[[ET.Element], None] | None' = None) -> 'str'",
+            "Purpose": "Build MJCF for this creature (validating the graph, populating actuator_controllers) and return XML text; companions and arena put further creatures and objects into the same model.",
+            "Parameters": {
+              "companions": {"Type": "Sequence['PhenotypeBuilder']", "Default": "()", "Description": "Other builders (with their own name_prefix) whose creatures are added to the same model, after this one."},
+              "arena": {"Type": "Callable[[ET.Element], None] | None", "Default": "None", "Description": "Called with the worldbody last, to add anything else (a contest's cube)."}
+            },
             "Returns": {"Type": "str", "Description": "Formatted MJCF XML string."},
             "Raises": ["GenotypeGraphError", "PhenotypeBodyLimitExceeded", "RuntimeError"],
             "Example": "mjcf = PhenotypeBuilder(genotype, task_definition(\"walking_x\")).build()"
@@ -888,6 +895,19 @@
             "Returns": {"Type": "bool", "Description": "True when expansion may continue for this child node."},
             "Raises": [],
             "Example": "if builder.can_add_child(child_node, depths): ..."
+          },
+          "add_creature": {
+            "Signature": "add_creature(worldbody: 'ET.Element', actuator_xml: 'ET.Element') -> 'None'",
+            "Purpose": "Add this creature's bodies to a worldbody and its motors to an actuator section, resetting its counters and controllers.",
+            "Parameters": {
+              "worldbody": {"Type": "ET.Element", "Default": "required", "Description": "MJCF worldbody to add the creature's root body to."},
+              "actuator_xml": {"Type": "ET.Element", "Default": "required", "Description": "MJCF actuator section to add its motors to."}
+            },
+            "Returns": {"Type": "None", "Description": "Nothing."},
+            "Raises": [
+              "GenotypeGraphError",
+              "PhenotypeBodyLimitExceeded"
+            ]
           }
         },
         "Example": "builder = PhenotypeBuilder(genotype, task_definition(\"swimming_x\")); mjcf = builder.build(); controllers = builder.actuator_controllers"
@@ -984,7 +1004,7 @@
     "Classes": {},
     "Functions": {
       "save_x_axis_video": {
-        "Signature": "save_x_axis_video(genotype: Genotype, output_path: Path, definition: TaskDefinition, fps: int, width: int, height: int, track_root: bool = False, speed: float = 1.0, shadowsize: int = 4096, spotlight: bool = False, camera_circle_around: bool = False)",
+        "Signature": "save_x_axis_video(genotype: 'Genotype', output_path: 'Path', definition: 'TaskDefinition', fps: 'int', width: 'int', height: 'int', track_root: 'bool' = False, speed: 'float' = 1.0, shadowsize: 'int' = 4096, spotlight: 'bool' = False, camera_circle_around: 'bool' = False, opponent: 'Genotype | None' = None)",
         "Purpose": "Render a selected-task episode to MP4 using MuJoCo's offscreen renderer and imageio.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build and render."},
@@ -997,7 +1017,8 @@
           "speed": {"Type": "float", "Default": "1.0", "Description": "Video playback speed multiplier."},
           "shadowsize": {"Type": "int", "Default": "4096", "Description": "Shadow-map texture width and height in pixels."},
           "spotlight": {"Type": "bool", "Default": "false", "Description": "Use a shadow-casting spotlight instead of a directional light."},
-          "camera_circle_around": {"Type": "bool", "Default": "false", "Description": "Circle the camera around the creature during the episode."}
+          "camera_circle_around": {"Type": "bool", "Default": "false", "Description": "Circle the camera around the creature during the episode."},
+          "opponent": {"Type": "Genotype | None", "Default": "None", "Description": "Contest tasks: the creature shown against genotype (default: itself)."}
         },
         "Returns": {"Type": "None", "Description": "Writes video frames to output_path."},
         "Raises": ["RuntimeError", "OSError"],
@@ -1020,7 +1041,7 @@
     "Classes": {},
     "Functions": {
       "launch_viewer": {
-        "Signature": "launch_viewer(genotype: Genotype, definition: TaskDefinition, *, track_root: bool = False, speed: float = 1.0, shadowsize: int = 4096, spotlight: bool = False) -> None",
+        "Signature": "launch_viewer(genotype: 'Genotype', definition: 'TaskDefinition', *, track_root: 'bool' = False, speed: 'float' = 1.0, shadowsize: 'int' = 4096, spotlight: 'bool' = False, opponent: 'Genotype | None' = None) -> 'None'",
         "Purpose": "Open a passive MuJoCo viewer, apply sine-wave controls each step, and synchronize until the viewer closes.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build, evaluate, or mutate."},
@@ -1028,7 +1049,8 @@
           "track_root": {"Type": "bool", "Default": "False", "Description": "Follow the creature's root body with the camera."},
           "speed": {"Type": "float", "Default": "1.0", "Description": "Playback speed relative to simulated time."},
           "shadowsize": {"Type": "int", "Default": "4096", "Description": "Shadow-map texture size in pixels."},
-          "spotlight": {"Type": "bool", "Default": "False", "Description": "Use a shadow-casting spotlight instead of a directional light."}
+          "spotlight": {"Type": "bool", "Default": "False", "Description": "Use a shadow-casting spotlight instead of a directional light."},
+          "opponent": {"Type": "Genotype | None", "Default": "None", "Description": "Contest tasks: the creature shown against genotype (default: itself)."}
         },
         "Returns": {"Type": "None", "Description": "Runs until the viewer closes."},
         "Raises": ["mujoco.FatalError", "RuntimeError"],
@@ -1223,6 +1245,34 @@
         },
         "Returns": {"Type": "str", "Description": "Message with CLI option names."},
         "Raises": []
+      },
+      "add_contest_arguments": {
+        "Signature": "add_contest_arguments(parser: 'argparse.ArgumentParser', *, include_opponents: 'bool' = True) -> 'None'",
+        "Purpose": "Add the contest option group (cube, start gap, control factor, idle stop; --opponents with include_opponents); ignored by non-contest tasks.",
+        "Parameters": {
+          "parser": {"Type": "argparse.ArgumentParser", "Default": "required", "Description": "Subcommand parser."},
+          "include_opponents": {"Type": "bool", "Default": "True", "Description": "Add --opponents, the matches each creature plays per generation (evolve)."}
+        },
+        "Returns": {"Type": "None", "Description": "Nothing."},
+        "Raises": []
+      },
+      "add_opponent_argument": {
+        "Signature": "add_opponent_argument(parser: 'argparse.ArgumentParser') -> 'None'",
+        "Purpose": "Add --opponent, the genotype a contest's first creature plays against.",
+        "Parameters": {
+          "parser": {"Type": "argparse.ArgumentParser", "Default": "required", "Description": "Subcommand parser."}
+        },
+        "Returns": {"Type": "None", "Description": "Nothing."},
+        "Raises": []
+      },
+      "validate_opponent": {
+        "Signature": "validate_opponent(args: 'argparse.Namespace') -> 'None'",
+        "Purpose": "Reject --opponent for a task that is not a contest.",
+        "Parameters": {
+          "args": {"Type": "argparse.Namespace", "Default": "required", "Description": "Parsed options."}
+        },
+        "Returns": {"Type": "None", "Description": "Nothing."},
+        "Raises": ["ValueError"]
       }
     },
     "Exceptions": {}
@@ -1883,6 +1933,25 @@
         },
         "Returns": {"Type": "str | None", "Description": "Failure reason, or None when the start is valid."},
         "Raises": []
+      },
+      "check_buildable": {
+        "Signature": "check_buildable(genotype: 'Genotype', definition: 'task_shared.TaskDefinition') -> 'tuple[int, float] | str'",
+        "Purpose": "Build a genotype alone and apply the task's volume limits; contests use it to reject unbuildable creatures before pairing them.",
+        "Parameters": {
+          "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build."},
+          "definition": {"Type": "task_shared.TaskDefinition", "Default": "required", "Description": "Task definition supplying the limits."}
+        },
+        "Returns": {"Type": "tuple[int, float] | str", "Description": "(body_count, total_volume), or the failure reason."},
+        "Raises": []
+      },
+      "average_results": {
+        "Signature": "average_results(results: 'list')",
+        "Purpose": "Average per-episode (or per-match) results into one result of the same type: floats are averaged, counts, flags, and text come from the first.",
+        "Parameters": {
+          "results": {"Type": "list", "Default": "required", "Description": "Results of one result type."}
+        },
+        "Returns": {"Type": "EvaluationResult", "Description": "The averaged result."},
+        "Raises": []
       }
     },
     "Exceptions": {
@@ -1925,12 +1994,14 @@
         "Raises": []
       },
       "simulation_failure_reason": {
-        "Signature": "simulation_failure_reason(data: mujoco.MjData, previous_time: float, config: EvaluationConfig) -> str | None",
+        "Signature": "simulation_failure_reason(data: 'mujoco.MjData', previous_time: 'float', config: 'EvaluationConfig', qpos_ids=None, dof_ids=None) -> 'str | None'",
         "Purpose": "Rejects non-advancing simulation time and position, velocity, or acceleration values beyond the config's limits.",
         "Parameters": {
           "data": {"Type": "mujoco.MjData", "Default": "required", "Description": "MuJoCo simulation state for the model."},
           "previous_time": {"Type": "float", "Default": "required", "Description": "Simulation time before the last step."},
-          "config": {"Type": "EvaluationConfig", "Default": "required", "Description": "Task evaluation config (scoring, start-rule, and stability settings)."}
+          "config": {"Type": "EvaluationConfig", "Default": "required", "Description": "Task evaluation config (scoring, start-rule, and stability settings)."},
+          "qpos_ids": {"Type": "Any", "Default": "None", "Description": "Index array restricting the check to one creature's positions, or None for all."},
+          "dof_ids": {"Type": "Any", "Default": "None", "Description": "Index array restricting the check to one creature's velocities and accelerations, or None for all."}
         },
         "Returns": {"Type": "str | None", "Description": "Failure reason, or None when stable."},
         "Raises": []
@@ -1978,11 +2049,12 @@
         "Raises": []
       },
       "has_nonparent_self_collision": {
-        "Signature": "has_nonparent_self_collision(model: mujoco.MjModel, data: mujoco.MjData) -> bool",
-        "Purpose": "Whether two creature bodies that are not parent and child are in contact.",
+        "Signature": "has_nonparent_self_collision(model: 'mujoco.MjModel', data: 'mujoco.MjData', root_body_id: 'int | None' = None) -> 'bool'",
+        "Purpose": "Whether two parts of one creature that are not parent and child are in contact.",
         "Parameters": {
           "model": {"Type": "mujoco.MjModel", "Default": "required", "Description": "Compiled MuJoCo model."},
-          "data": {"Type": "mujoco.MjData", "Default": "required", "Description": "MuJoCo simulation state for the model."}
+          "data": {"Type": "mujoco.MjData", "Default": "required", "Description": "MuJoCo simulation state for the model."},
+          "root_body_id": {"Type": "int | None", "Default": "None", "Description": "Check only the creature under this root body; contacts between different creatures are never self-collisions. None checks every creature."}
         },
         "Returns": {"Type": "bool", "Description": "True if colliding."},
         "Raises": []
@@ -1998,6 +2070,39 @@
           "start_check": {"Type": "Callable[[mujoco.MjModel, mujoco.MjData, EvaluationConfig], str | None] | None", "Default": "None", "Description": "Optional read-only check run on the placed state, (model, data, config) -> failure or None; scoring passes its start rules."}
         },
         "Returns": {"Type": "str | None", "Description": "Failure reason, or None when the episode can start (time reset to 0)."},
+        "Raises": []
+      },
+      "creature_geom_ids": {
+        "Signature": "creature_geom_ids(model: 'mujoco.MjModel', root_body_id: 'int | None' = None) -> 'list[int]'",
+        "Purpose": "Geoms of one creature (the tree under root_body_id), or of every body when no root is given.",
+        "Parameters": {
+          "model": {"Type": "mujoco.MjModel", "Default": "required", "Description": "Compiled MuJoCo model."},
+          "root_body_id": {"Type": "int | None", "Default": "None", "Description": "Root body of the creature, or None for every body."}
+        },
+        "Returns": {"Type": "list[int]", "Description": "Geom ids."},
+        "Raises": []
+      },
+      "root_free_joint": {
+        "Signature": "root_free_joint(model: 'mujoco.MjModel', root_body_id: 'int | None' = None) -> 'int | None'",
+        "Purpose": "Id of a creature's free root joint (the first one when no root is given).",
+        "Parameters": {
+          "model": {"Type": "mujoco.MjModel", "Default": "required", "Description": "Compiled MuJoCo model."},
+          "root_body_id": {"Type": "int | None", "Default": "None", "Description": "Root body of the creature, or None for the first free joint."}
+        },
+        "Returns": {"Type": "int | None", "Description": "Joint id, or None."},
+        "Raises": []
+      },
+      "lift_to_floor_clearance": {
+        "Signature": "lift_to_floor_clearance(model: 'mujoco.MjModel', data: 'mujoco.MjData', floor_id: 'int', clearance: 'float', root_body_id: 'int | None' = None) -> 'str | None'",
+        "Purpose": "Raise a creature until its lowest point is clearance above the floor (never lowers it).",
+        "Parameters": {
+          "model": {"Type": "mujoco.MjModel", "Default": "required", "Description": "Compiled MuJoCo model."},
+          "data": {"Type": "mujoco.MjData", "Default": "required", "Description": "Simulation state, modified."},
+          "floor_id": {"Type": "int", "Default": "required", "Description": "Geom id of the floor."},
+          "clearance": {"Type": "float", "Default": "required", "Description": "Height in meters of the lowest creature point above the floor."},
+          "root_body_id": {"Type": "int | None", "Default": "None", "Description": "Root body of the creature, or None for the first free joint and every creature geom."}
+        },
+        "Returns": {"Type": "str | None", "Description": "Failure reason, or None."},
         "Raises": []
       }
     },
@@ -2270,13 +2375,14 @@
       "RolloutPolicy": {
         "Purpose": "Declarative simulation behavior used by the shared evaluation engine.",
         "Constructor": {
-          "Signature": "RolloutPolicy(passive_baseline: bool = False, track_floor_contact: bool = False, track_root_upright: bool = False, horizontal_origin_distance: bool = False, track_target: bool = False) -> None",
+          "Signature": "RolloutPolicy(passive_baseline: 'bool' = False, track_floor_contact: 'bool' = False, track_root_upright: 'bool' = False, horizontal_origin_distance: 'bool' = False, track_target: 'bool' = False, contest: 'bool' = False) -> None",
           "Parameters": {
             "passive_baseline": {"Type": "bool", "Default": "False", "Description": "Also run a zero-control episode for a fitness-gain comparison."},
             "track_floor_contact": {"Type": "bool", "Default": "False", "Description": "Measure distance until first floor contact."},
             "track_root_upright": {"Type": "bool", "Default": "False", "Description": "Track the root's upright error."},
             "horizontal_origin_distance": {"Type": "bool", "Default": "False", "Description": "Ignore vertical displacement in distances."},
-            "track_target": {"Type": "bool", "Default": "False", "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."}
+            "track_target": {"Type": "bool", "Default": "False", "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."},
+            "contest": {"Type": "bool", "Default": "False", "Description": "Head-to-head contest: two creatures share one simulation (evc3d.match) and fitness_callback(config, own_metrics, opponent_metrics) scores one against the other, so a population is scored by evc3d.competition and evaluate_task refuses a single genotype."}
           },
           "Raises": []
         },
@@ -2284,7 +2390,8 @@
           "track_target": {
             "Type": "bool",
             "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."
-          }
+          },
+          "contest": {"Type": "bool", "Description": "Head-to-head contest: two creatures share one simulation (evc3d.match) and fitness_callback(config, own_metrics, opponent_metrics) scores one against the other, so a population is scored by evc3d.competition and evaluate_task refuses a single genotype."}
         },
         "Methods": {}
       },
@@ -2312,7 +2419,8 @@
           "allow_eye_evolution": {
             "Type": "bool",
             "Description": "Default for whether mutation may turn parts into eyes and back and create fresh eyes; evc3d evolve --eye-evolution overrides it."
-          }
+          },
+          "is_contest": {"Type": "bool", "Description": "Whether creatures are scored in matches against each other (rollout_policy.contest)."}
         },
         "Methods": {}
       }
@@ -2639,16 +2747,17 @@
     },
     "Classes": {
       "Scene": {
-        "Purpose": "Scene(model: 'mujoco.MjModel', data: 'mujoco.MjData', controllers: 'list[ActuatorController]', root_body_id: 'int', floor_geom_id: 'int', brain: 'BrainRuntime | None' = None)",
+        "Purpose": "A model ready to step. root_body_id is the body a camera follows (the cube in a contest); controllers and brain drive the first creature, companions any others.",
         "Constructor": {
-          "Signature": "Scene(model: mujoco.MjModel, data: mujoco.MjData, controllers: list[ActuatorController], root_body_id: int, floor_geom_id: int, brain: BrainRuntime | None = None) -> None",
+          "Signature": "Scene(model: 'mujoco.MjModel', data: 'mujoco.MjData', controllers: 'list[ActuatorController]', root_body_id: 'int', floor_geom_id: 'int', brain: 'BrainRuntime | NeuralRuntime | None' = None, companions: 'tuple[Pilot, ...]' = ()) -> None",
           "Parameters": {
             "model": {"Type": "mujoco.MjModel", "Default": "required", "Description": "Compiled MuJoCo model."},
             "data": {"Type": "mujoco.MjData", "Default": "required", "Description": "MuJoCo simulation state for the model."},
             "controllers": {"Type": "list[ActuatorController]", "Default": "required", "Description": "Controllers recorded by PhenotypeBuilder.build()."},
             "root_body_id": {"Type": "int", "Default": "required", "Description": "MuJoCo body ID of the creature's root."},
             "floor_geom_id": {"Type": "int", "Default": "required", "Description": "MuJoCo geom ID of the floor, or -1."},
-            "brain": {"Type": "BrainRuntime | None", "Default": "None", "Description": "Graph-mode brain state for this scene, or None."}
+            "brain": {"Type": "BrainRuntime | None", "Default": "None", "Description": "Graph-mode brain state for this scene, or None."},
+            "companions": {"Type": "tuple[Pilot, ...]", "Default": "()", "Description": "Further creatures' controllers (Pilot), stepped with the first; a contest's opponent."}
           },
           "Raises": []
         },
@@ -2666,18 +2775,32 @@
         "Constructor": {},
         "Attributes": {},
         "Methods": {}
+      },
+      "Pilot": {
+        "Purpose": "A further creature's controllers and brain, for a scene with several creatures.",
+        "Constructor": {
+          "Signature": "Pilot(controllers: 'list[ActuatorController]', brain: 'BrainRuntime | NeuralRuntime | None' = None) -> None",
+          "Parameters": {
+            "controllers": {"Type": "list[ActuatorController]", "Default": "required", "Description": "Controllers recorded by that creature's PhenotypeBuilder."},
+            "brain": {"Type": "BrainRuntime | NeuralRuntime | None", "Default": "None", "Description": "Its graph-brain or neural runtime state, or None."}
+          },
+          "Raises": []
+        },
+        "Attributes": {},
+        "Methods": {}
       }
     },
     "Functions": {
       "prepare_scene": {
-        "Signature": "prepare_scene(genotype: Genotype, definition: TaskDefinition, *, shadowsize: int = 4096, spotlight: bool = False, offscreen_size: tuple[int, int] | None = None) -> Scene",
-        "Purpose": "Build, light, and place a creature exactly as the scored rollout starts.",
+        "Signature": "prepare_scene(genotype: 'Genotype', definition: 'TaskDefinition', *, shadowsize: 'int' = 4096, spotlight: 'bool' = False, offscreen_size: 'tuple[int, int] | None' = None, opponent: 'Genotype | None' = None) -> 'Scene'",
+        "Purpose": "Build, light, and place a creature exactly as the scored rollout starts; a contest task builds a whole match (creature, opponent, cube) and raises SceneBuildError when either creature cannot be built.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build, evaluate, or mutate."},
           "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Task definition (config, environment, callbacks) to build or evaluate for."},
           "shadowsize": {"Type": "int", "Default": "4096", "Description": "Shadow-map texture size in pixels."},
           "spotlight": {"Type": "bool", "Default": "False", "Description": "Use a shadow-casting spotlight instead of a directional light."},
-          "offscreen_size": {"Type": "tuple[int, int] | None", "Default": "None", "Description": "Optional (width, height) for offscreen rendering buffers."}
+          "offscreen_size": {"Type": "tuple[int, int] | None", "Default": "None", "Description": "Optional (width, height) for offscreen rendering buffers."},
+          "opponent": {"Type": "Genotype | None", "Default": "None", "Description": "Contest tasks: the creature shown against genotype (default: genotype itself). The camera follows the cube."}
         },
         "Returns": {"Type": "Scene", "Description": "Prepared Scene; raises SceneBuildError or SceneInitializationError."},
         "Raises": []
@@ -4208,6 +4331,243 @@
       }
     },
     "Functions": {},
+    "Exceptions": {}
+  },
+  "evc3d.match": {
+    "Overview": {
+      "Purpose": "One head-to-head match: two creatures and a cube in a single simulation. build_match builds both creatures (names prefixed a_ and b_) and the cube into one model; Match.start places them on opposite sides of the cube (the second turned 180 degrees about Z, each slid until its nearest part is start_gap from the cube), settles them and resets time; Match.run simulates the contest and measures both creatures; evaluate_match applies the task's fitness callback to each. Collision bits give the second creature its own type bit so the creatures collide with each other, the cube and the floor, while the parts of one creature collide only with self_collision. A failure is blamed on one creature when possible and its opponent is then scored as if the match ended in a tie.",
+      "Main_Use_Cases": [
+        "Score two genotypes against each other (evaluate_match)",
+        "Build and step a match for viewing (build_match, evc3d.scene)"
+      ],
+      "Related_Modules": [
+        "evc3d.competition",
+        "evc3d.scene",
+        "evc3d.evolution_tasks.contests",
+        "evc3d.evolution_tasks.walking_cube",
+        "evc3d.phenotype",
+        "evc3d.simulation"
+      ]
+    },
+    "Classes": {
+      "Contestant": {
+        "Purpose": "One creature of a match: its builder, its bodies, geoms and state indices in the shared model, its actuators and brain, the direction of the cube, and the energy and angular speed it accumulates.",
+        "Constructor": {
+          "Signature": "Contestant(builder: 'PhenotypeBuilder', root_body_id: 'int', body_ids: 'np.ndarray', geom_ids: 'list[int]', qpos_ids: 'np.ndarray', dof_ids: 'np.ndarray', actuator_ids: 'list[int]', gear_norms: 'np.ndarray', brain: 'BrainRuntime | NeuralRuntime | None', toward_cube: 'float', body_count: 'int', total_volume: 'float', start_center_of_mass: 'np.ndarray | None' = None, control_energy: 'float' = 0.0, angular_speed_sum: 'float' = 0.0) -> None",
+          "Parameters": {
+            "builder": {"Type": "PhenotypeBuilder", "Default": "required", "Description": "Builder that produced this creature (controllers, brain spec, eyes)."},
+            "root_body_id": {"Type": "int", "Default": "required", "Description": "MuJoCo body id of the creature's root."},
+            "body_ids": {"Type": "np.ndarray", "Default": "required", "Description": "Ids of every body of the creature."},
+            "geom_ids": {"Type": "list[int]", "Default": "required", "Description": "Ids of every geom of the creature."},
+            "qpos_ids": {"Type": "np.ndarray", "Default": "required", "Description": "Indices of the creature's joints in qpos."},
+            "dof_ids": {"Type": "np.ndarray", "Default": "required", "Description": "Indices of the creature's degrees of freedom."},
+            "actuator_ids": {"Type": "list[int]", "Default": "required", "Description": "Ids of the creature's actuators."},
+            "gear_norms": {"Type": "np.ndarray", "Default": "required", "Description": "Gear magnitude of each actuator, for control energy."},
+            "brain": {"Type": "BrainRuntime | NeuralRuntime | None", "Default": "required", "Description": "Fresh graph-brain or neural runtime state, or None."},
+            "toward_cube": {"Type": "float", "Default": "required", "Description": "+1 when the cube lies toward +X of the creature, -1 toward -X."},
+            "body_count": {"Type": "int", "Default": "required", "Description": "Generated bodies."},
+            "total_volume": {"Type": "float", "Default": "required", "Description": "Total creature volume in cubic meters."},
+            "start_center_of_mass": {"Type": "np.ndarray | None", "Default": "None", "Description": "Center of mass when the match started, or None before start."},
+            "control_energy": {"Type": "float", "Default": "0.0", "Description": "Control energy accumulated so far."},
+            "angular_speed_sum": {"Type": "float", "Default": "0.0", "Description": "Sum of the root's angular speed over the steps so far."}
+          },
+          "Raises": []
+        },
+        "Attributes": {},
+        "Methods": {
+          "center_of_mass": {}
+        }
+      },
+      "Match": {
+        "Purpose": "Two creatures, a cube and a floor in one MuJoCo model. Raises MatchBuildFailure when either creature cannot be built.",
+        "Constructor": {
+          "Signature": "Match(genotypes: 'tuple[Genotype, Genotype]', definition: 'task_shared.TaskDefinition')",
+          "Parameters": {
+            "genotypes": {"Type": "tuple[Genotype, Genotype]", "Default": "required", "Description": "The first creature (starts on the -X side) and the second (+X side)."},
+            "definition": {"Type": "task_shared.TaskDefinition", "Default": "required", "Description": "Contest task definition: cube, collision, and scoring settings."}
+          },
+          "Raises": ["MatchBuildFailure"]
+        },
+        "Attributes": {
+          "model": {"Type": "mujoco.MjModel", "Description": "Model holding both creatures, the cube and the floor."},
+          "data": {"Type": "mujoco.MjData", "Description": "Simulation state."},
+          "mjcf": {"Type": "str", "Description": "XML the model was compiled from."},
+          "contestants": {"Type": "tuple[Contestant, Contestant]", "Description": "The two creatures, first genotype first."},
+          "cube_body_id": {"Type": "int", "Description": "Body id of the cube."},
+          "cube_geom_id": {"Type": "int", "Description": "Geom id of the cube's box."},
+          "probe_geom_id": {"Type": "int", "Description": "Geom id of the tiny probe at the cube's center that distances are measured to."},
+          "floor_geom_id": {"Type": "int", "Description": "Geom id of the floor."}
+        },
+        "Methods": {
+          "start": {},
+          "apply_controls": {},
+          "run": {},
+          "cube_distance": {},
+          "touches_cube": {}
+        }
+      },
+      "MatchBuildFailure": {
+        "Purpose": "A match could not be built. failures holds each creature's reason, or None for a creature that built fine.",
+        "Constructor": {
+          "Signature": "MatchBuildFailure(failures: 'tuple[str | None, str | None]')",
+          "Parameters": {
+            "failures": {"Type": "tuple[str | None, str | None]", "Default": "required", "Description": "Reason for the first and the second creature, or None for one that built."}
+          },
+          "Raises": []
+        },
+        "Attributes": {
+          "failures": {"Type": "tuple[str | None, str | None]", "Description": "Each creature's failure reason, or None."}
+        },
+        "Methods": {}
+      },
+      "MatchOutcome": {
+        "Purpose": "What a match measured: one metrics dict per creature (None for a creature that failed), and the failure reason of each creature that failed, keyed by side.",
+        "Constructor": {
+          "Signature": "MatchOutcome(metrics: 'list[dict | None]', failures: 'dict[int, str]') -> None",
+          "Parameters": {
+            "metrics": {"Type": "list[dict | None]", "Default": "required", "Description": "Per-creature metrics, the same keys for both."},
+            "failures": {"Type": "dict[int, str]", "Default": "required", "Description": "Failure reason by side (0 first creature, 1 second)."}
+          },
+          "Raises": []
+        },
+        "Attributes": {},
+        "Methods": {}
+      }
+    },
+    "Functions": {
+      "contest_collision_bits": {
+        "Signature": "contest_collision_bits(environment, self_collision: 'bool') -> 'tuple[tuple[int, int], tuple[int, int], tuple[int, int]]'",
+        "Purpose": "(contype, conaffinity) of the first creature, the second creature, and the cube, so every creature touches the floor and the cube, the creatures touch each other, and one creature's own parts touch only when self_collision is set. Requires the walking environment's bits.",
+        "Parameters": {
+          "environment": {"Type": "Any", "Default": "required", "Description": "Contest environment (walking collision bits)."},
+          "self_collision": {"Type": "bool", "Default": "required", "Description": "Whether parts of one creature may collide."}
+        },
+        "Returns": {"Type": "tuple[tuple[int, int], tuple[int, int], tuple[int, int]]", "Description": "Bits for the first creature, the second creature, and the cube."},
+        "Raises": ["ValueError"]
+      },
+      "wraps_cube": {
+        "Signature": "wraps_cube(contact_position: 'np.ndarray', cube_center: 'np.ndarray', center_of_mass: 'np.ndarray') -> 'bool'",
+        "Purpose": "Whether a contact lies on the side of the cube opposite the creature's center of mass, as when a creature reaches around it.",
+        "Parameters": {
+          "contact_position": {"Type": "np.ndarray", "Default": "required", "Description": "World position of the contact."},
+          "cube_center": {"Type": "np.ndarray", "Default": "required", "Description": "World position of the cube's center."},
+          "center_of_mass": {"Type": "np.ndarray", "Default": "required", "Description": "The creature's center of mass."}
+        },
+        "Returns": {"Type": "bool", "Description": "True when the contact is on the far side of the cube from the creature."},
+        "Raises": []
+      },
+      "build_match": {
+        "Signature": "build_match(genotypes: 'tuple[Genotype, Genotype]', definition: 'task_shared.TaskDefinition') -> 'Match'",
+        "Purpose": "Build the scene for two genotypes on a contest task.",
+        "Parameters": {
+          "genotypes": {"Type": "tuple[Genotype, Genotype]", "Default": "required", "Description": "First (-X side) and second (+X side) genotype."},
+          "definition": {"Type": "task_shared.TaskDefinition", "Default": "required", "Description": "Contest task definition."}
+        },
+        "Returns": {"Type": "Match", "Description": "The unstarted match."},
+        "Raises": [
+          "MatchBuildFailure",
+          "ValueError"
+        ]
+      },
+      "evaluate_match": {
+        "Signature": "evaluate_match(genotype_a: 'Genotype', genotype_b: 'Genotype', definition: 'task_shared.TaskDefinition') -> 'tuple'",
+        "Purpose": "Play one match and score both creatures with the task's fitness callback. A creature that fails gets the task's failed result; its opponent is scored as if the match ended in a tie at that moment, or gets None when the match never started.",
+        "Parameters": {
+          "genotype_a": {"Type": "Genotype", "Default": "required", "Description": "Creature that starts on the -X side."},
+          "genotype_b": {"Type": "Genotype", "Default": "required", "Description": "Creature that starts on the +X side."},
+          "definition": {"Type": "task_shared.TaskDefinition", "Default": "required", "Description": "Contest task definition."}
+        },
+        "Returns": {"Type": "tuple", "Description": "(result_a, result_b); an entry is None when only the opponent failed before the match started."},
+        "Raises": []
+      }
+    },
+    "Exceptions": {}
+  },
+  "evc3d.competition": {
+    "Overview": {
+      "Purpose": "Score a population by matches between its creatures, for contest tasks. Every creature plays config.opponents matches against different creatures of the same generation and its fitness is the mean of its results (Sims's random pairing, opponents * N / 2 matches). Each round shuffles the creatures and pairs neighbors, so every creature plays once per round, with sides drawn at random; config.pairing_seed seeds the pairing. Unbuildable creatures are failed without playing, and a creature that fails in a match gets that failure as its result.",
+      "Main_Use_Cases": [
+        "Pair a population into matches (pairing_rounds)",
+        "Score a generation of a contest task (evaluate_contest, used by evc3d.evolution.evaluate_population)"
+      ],
+      "Related_Modules": [
+        "evc3d.match",
+        "evc3d.evolution",
+        "evc3d.evolution_tasks.contests"
+      ]
+    },
+    "Functions": {
+      "pairing_rounds": {
+        "Signature": "pairing_rounds(count: 'int', rounds: 'int', rng: 'random.Random') -> 'list[tuple[int, int]]'",
+        "Purpose": "Matches (first, second) over count creatures, rounds per creature; first starts on the -X side. A creature never meets itself unless it is the only one; with an odd count one creature plays an extra match each round.",
+        "Parameters": {
+          "count": {"Type": "int", "Default": "required", "Description": "Number of creatures."},
+          "rounds": {"Type": "int", "Default": "required", "Description": "Rounds, one match per creature each."},
+          "rng": {"Type": "random.Random", "Default": "required", "Description": "Random source for shuffling and side choice."}
+        },
+        "Returns": {"Type": "list[tuple[int, int]]", "Description": "Index pairs, first on the -X side."},
+        "Raises": []
+      },
+      "evaluate_contest": {
+        "Signature": "evaluate_contest(population: 'list[Genotype]', definition: 'TaskDefinition', executor: 'Executor') -> 'list[EvaluationResult]'",
+        "Purpose": "Score every genotype from its matches, preserving order.",
+        "Parameters": {
+          "population": {"Type": "list[Genotype]", "Default": "required", "Description": "Genotypes of one generation."},
+          "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Contest task definition."},
+          "executor": {"Type": "Executor", "Default": "required", "Description": "Caller-owned executor that plays matches (normally a ProcessPoolExecutor)."}
+        },
+        "Returns": {"Type": "list[EvaluationResult]", "Description": "Task result of each genotype, in order."},
+        "Raises": []
+      }
+    },
+    "Exceptions": {}
+  },
+  "evc3d.evolution_tasks.contests": {
+    "Overview": {
+      "Purpose": "Building blocks shared by head-to-head contest tasks (walking_cube): the ContestConfig fields and their rules, Sims's relative score, and the contest result fields. A helper module (NON_TASK_MODULES), never loaded as a task; each task keeps its own fitness expression.",
+      "Main_Use_Cases": [
+        "Combine ContestConfig with a task's config base to make a new contest task",
+        "Score two creatures against each other (relative_score)"
+      ],
+      "Related_Modules": [
+        "evc3d.evolution_tasks.walking_cube",
+        "evc3d.match",
+        "evc3d.competition"
+      ]
+    },
+    "Classes": {
+      "ContestConfig": {
+        "Purpose": "Frozen dataclass of contest config fields. List it before the task's config base, e.g. class WalkingCubeEvaluationConfig(ContestConfig, WalkingConfig). Its __post_init__ validates the contest fields after the base's.",
+        "Constructor": {
+          "Signature": "ContestConfig(cube_size: 'float' = 0.4, cube_density: 'float' = 200.0, start_gap: 'float' = 0.5, control_distance_factor: 'float' = 0.5, idle_stop_seconds: 'float' = 1.0, idle_speed: 'float' = 0.01, opponents: 'int' = 3, pairing_seed: 'int' = 0) -> None",
+          "Parameters": {
+            "cube_size": {"Type": "float", "Default": "0.4", "Description": "Edge length of the cube in meters."},
+            "cube_density": {"Type": "float", "Default": "200.0", "Description": "Density of the cube in kg/m^3 (the default weighs about 13 kg)."},
+            "start_gap": {"Type": "float", "Default": "0.5", "Description": "Distance in meters from the cube's near face to the part of each creature nearest it at the start, whatever its shape (Sims's starting zones)."},
+            "control_distance_factor": {"Type": "float", "Default": "0.5", "Description": "Factor in (0, 1] applied to the distance of a creature touching the cube from the side opposite its center of mass (wrapped around it), so it outscores one that only touches."},
+            "idle_stop_seconds": {"Type": "float", "Default": "1.0", "Description": "End a match once nothing has moved faster than idle_speed for this long; 0 turns it off."},
+            "idle_speed": {"Type": "float", "Default": "0.01", "Description": "Speed (m/s or rad/s) at or below which nothing counts as moving."},
+            "opponents": {"Type": "int", "Default": "3", "Description": "Matches each creature plays per generation, each against a different opponent."},
+            "pairing_seed": {"Type": "int", "Default": "0", "Description": "Seed of the pairing; evc3d evolve derives it for every generation."}
+          },
+          "Raises": ["ValueError"]
+        },
+        "Attributes": {},
+        "Methods": {}
+      }
+    },
+    "Functions": {
+      "relative_score": {
+        "Signature": "relative_score(own_distance: 'float', opponent_distance: 'float') -> 'float'",
+        "Purpose": "Sims's relative score 1 + (d_opponent - d_own) / (d_own + d_opponent), from 0 to 2, 1 for a tie; the two creatures of a match always score 2 together.",
+        "Parameters": {
+          "own_distance": {"Type": "float", "Default": "required", "Description": "The creature's (adjusted) distance to the cube."},
+          "opponent_distance": {"Type": "float", "Default": "required", "Description": "The opponent's (adjusted) distance to the cube."}
+        },
+        "Returns": {"Type": "float", "Description": "Score from 0 to 2."},
+        "Raises": []
+      }
+    },
     "Exceptions": {}
   }
 }

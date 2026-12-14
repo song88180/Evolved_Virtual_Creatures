@@ -60,6 +60,12 @@ class RolloutPolicy:
     # Score one episode per target (``config.target_episodes``, each with its
     # ``target_index``) and report distances to the ``light_source`` site.
     track_target: bool = False
+    # A head-to-head contest: two creatures share one simulation (see
+    # evc3d.match), and ``fitness_callback(config, own_metrics,
+    # opponent_metrics)`` scores one creature against the other. Fitness then
+    # depends on the opponent, so a population is scored by
+    # ``evc3d.competition`` and one genotype alone cannot be (``evaluate_task``).
+    contest: bool = False
 
 
 @dataclass
@@ -93,6 +99,11 @@ class TaskDefinition:
                 f"Task {self.name!r} requires {self.config_type.__name__}, "
                 f"not {type(self.config).__name__}"
             )
+
+    @property
+    def is_contest(self) -> bool:
+        """Whether creatures are scored in matches against each other."""
+        return self.rollout_policy.contest
 
     def args_override(self, args: Any) -> TaskDefinition:
         """Reset task defaults, then apply explicit CLI environment and config values."""

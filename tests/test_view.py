@@ -138,3 +138,35 @@ def test_view_shows_creature_that_scoring_rejects_at_start():
 
     scene = prepare_scene(genotype, definition)
     assert scene.data.time == 0.0
+
+
+def test_contest_scene_holds_both_creatures_and_follows_the_cube():
+    from evc3d.scene import prepare_scene, step_scene, track_root
+
+    genotype = load_genotype_from_json("examples/example_genotype_neural.json")
+    opponent = load_genotype_from_json("examples/walker_eye_graph.json")
+    definition = make_definition("walking_cube")
+
+    scene = prepare_scene(genotype, definition, opponent=opponent)
+
+    assert scene.data.time == 0.0
+    assert len(scene.companions) == 1
+    assert mujoco.mj_id2name(
+        scene.model, mujoco.mjtObj.mjOBJ_BODY, scene.root_body_id
+    ) == "cube"
+    camera = mujoco.MjvCamera()
+    track_root(camera, scene)
+    assert camera.trackbodyid == scene.root_body_id
+    assert step_scene(scene, definition) is None
+    assert scene.data.time > 0.0
+    # Both creatures received controls: each has actuators that were driven.
+    assert scene.controllers and scene.companions[0].controllers
+
+
+def test_contest_scene_reports_an_unbuildable_creature():
+    from evc3d.scene import SceneBuildError, prepare_scene
+
+    genotype = load_genotype_from_json("examples/example_genotype_neural.json")
+    definition = make_definition("walking_cube", min_total_volume=100.0)
+    with pytest.raises(SceneBuildError, match="volume"):
+        prepare_scene(genotype, definition)

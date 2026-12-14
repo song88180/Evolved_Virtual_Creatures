@@ -79,6 +79,56 @@ def copy_simulation_state(
     return copied
 
 
+def creature_geom_ids(
+    model: mujoco.MjModel, root_body_id: int | None = None
+) -> list[int]:
+    """Geoms of one creature (the tree under ``root_body_id``), or of every body."""
+    return [
+        geom_id
+        for geom_id in range(model.ngeom)
+        if model.geom_bodyid[geom_id] != 0
+        and (
+            root_body_id is None
+            or model.body_rootid[model.geom_bodyid[geom_id]] == root_body_id
+        )
+    ]
+
+
+def root_free_joint(model: mujoco.MjModel, root_body_id: int | None = None) -> int | None:
+    """Id of a creature's free root joint (the first one when no root is given)."""
+    for joint_id in np.flatnonzero(model.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
+        if root_body_id is None or model.jnt_bodyid[joint_id] == root_body_id:
+            return int(joint_id)
+    return None
+
+
+def lift_to_floor_clearance(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    floor_id: int,
+    clearance: float,
+    root_body_id: int | None = None,
+) -> str | None:
+    """Raise a creature until its lowest point is ``clearance`` above the floor.
+
+    Only raises, never lowers. Returns a failure reason, or None. Without
+    ``root_body_id`` the first free joint and every creature geom are used.
+    """
+    joint_id = root_free_joint(model, root_body_id)
+    if joint_id is None:
+        return "creature has no free root joint."
+    qpos_adr = int(model.jnt_qposadr[joint_id])
+    lowest_z = min(
+        _geom_lowest_world_z(model, data, geom_id)
+        for geom_id in creature_geom_ids(model, root_body_id)
+    )
+    required_shift = float(data.geom_xpos[floor_id, 2]) + clearance - lowest_z
+    if required_shift > 0.0:
+        data.qpos[qpos_adr + 2] += required_shift
+    mujoco.mj_forward(model, data)
+    return None
+
+
 def place_creature(
     model: mujoco.MjModel,
     data: mujoco.MjData,
@@ -90,17 +140,9 @@ def place_creature(
     floor_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
     clearance = environment.initial_floor_clearance
     if floor_id >= 0 and clearance is not None:
-        free_joint_ids = np.flatnonzero(model.jnt_type == mujoco.mjtJoint.mjJNT_FREE)
-        if free_joint_ids.size == 0:
-            return f"{environment.name} creature has no free root joint."
-        root_qpos_adr = int(model.jnt_qposadr[int(free_joint_ids[0])])
-        creature_geoms = [i for i in range(model.ngeom) if model.geom_bodyid[i] != 0]
-        floor_z = float(data.geom_xpos[floor_id, 2])
-        lowest_z = min(_geom_lowest_world_z(model, data, i) for i in creature_geoms)
-        required_shift = floor_z + clearance - lowest_z
-        if required_shift > 0.0:
-            data.qpos[root_qpos_adr + 2] += required_shift
-        mujoco.mj_forward(model, data)
+        failure = lift_to_floor_clearance(model, data, floor_id, clearance)
+        if failure is not None:
+            return f"{environment.name} {failure}"
     callback = environment.initialization_callback
     if callback is not None:
         failure = callback(model, data, config)
@@ -220,8 +262,16 @@ def has_floor_penetration(
 
 
 def has_nonparent_self_collision(
-    model: mujoco.MjModel, data: mujoco.MjData
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    root_body_id: int | None = None,
 ) -> bool:
+    """Whether two non-adjacent parts of one creature touch.
+
+    Contacts between different creatures (or a creature and an object) are not
+    self-collisions: both parts must belong to the same kinematic tree. With
+    ``root_body_id``, only that creature is checked.
+    """
     for contact in data.contact:
         first_geom, second_geom = map(int, contact.geom)
         if first_geom < 0 or second_geom < 0:
@@ -229,6 +279,11 @@ def has_nonparent_self_collision(
         first_body = int(model.geom_bodyid[first_geom])
         second_body = int(model.geom_bodyid[second_geom])
         if first_body == 0 or second_body == 0 or first_body == second_body:
+            continue
+        tree = int(model.body_rootid[first_body])
+        if tree != int(model.body_rootid[second_body]):
+            continue
+        if root_body_id is not None and tree != root_body_id:
             continue
         if (
             model.body_parentid[first_body] == second_body
@@ -243,14 +298,24 @@ def simulation_failure_reason(
     data: mujoco.MjData,
     previous_time: float,
     config: EvaluationConfig,
+    qpos_ids=None,
+    dof_ids=None,
 ) -> str | None:
+    """Reason the state is unusable (non-finite or beyond the config limits), or None.
+
+    ``qpos_ids`` and ``dof_ids`` (index arrays) restrict the check to one
+    creature of a model that holds several; the time check always applies.
+    """
     if not math.isfinite(float(data.time)) or data.time <= previous_time:
         return NUMERICAL_INSTABILITY_REASON
-    if not _array_is_stable(data.qpos, config.max_abs_state_value):
+    qpos = data.qpos if qpos_ids is None else data.qpos[qpos_ids]
+    qvel = data.qvel if dof_ids is None else data.qvel[dof_ids]
+    qacc = data.qacc if dof_ids is None else data.qacc[dof_ids]
+    if not _array_is_stable(qpos, config.max_abs_state_value):
         return NUMERICAL_INSTABILITY_REASON
-    if not _array_is_stable(data.qvel, config.max_abs_velocity):
+    if not _array_is_stable(qvel, config.max_abs_velocity):
         return NUMERICAL_INSTABILITY_REASON
-    if not _array_is_stable(data.qacc, config.max_abs_acceleration):
+    if not _array_is_stable(qacc, config.max_abs_acceleration):
         return NUMERICAL_INSTABILITY_REASON
     return None
 

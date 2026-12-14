@@ -77,6 +77,11 @@ def evaluate_task(
             f"Task {definition.name!r} requires {definition.config_type.__name__}, "
             f"not {type(config).__name__}"
         )
+    if definition.is_contest:
+        raise ValueError(
+            f"Task {definition.name!r} scores creatures against each other; "
+            "use evc3d.match.evaluate_match or evc3d.competition."
+        )
 
     def failed(reason: str):
         return definition.failed_task_callback(config, reason)
@@ -113,7 +118,23 @@ def evaluate_task(
         if result.build_failed or result.disqualified:
             return result
         results.append(result)
-    return _average_results(results)
+    return average_results(results)
+
+
+def check_buildable(
+    genotype: Genotype,
+    definition: task_shared.TaskDefinition,
+) -> tuple[int, float] | str:
+    """Build ``genotype`` alone and apply the task's volume limits.
+
+    Returns ``(body_count, total_volume)``, or the failure reason. Contests
+    use this to reject unbuildable creatures before pairing them.
+    """
+    built = _build_model(genotype, definition)
+    if isinstance(built, str):
+        return built
+    model = built[0]
+    return max(model.nbody - 1, 0), _creature_volume(model)
 
 
 def _score_episode(
@@ -197,7 +218,7 @@ def _episode_metrics(
     return controlled_metrics, passive_metrics
 
 
-def _average_results(results: list):
+def average_results(results: list):
     """Average per-target results into one result of the same type.
 
     Fitness and float metrics are averaged (an optional metric over the

@@ -1,0 +1,116 @@
+"""Score a population by matches between its creatures.
+
+In a contest task (``RolloutPolicy.contest``) fitness depends on the
+opponent, so a generation is scored together: every creature plays
+``config.opponents`` matches (``evc3d.match``), each against a different
+creature of the same generation, and its fitness is the mean of its results.
+This is the "random pairing" pattern of Sims (1994), which costs
+``opponents * N / 2`` matches for ``N`` creatures.
+
+Each round shuffles the creatures and pairs neighbors, so every creature plays
+exactly once per round (with an odd count, one creature plays twice) and the
+starting sides are drawn at random. The pairing is seeded by
+``config.pairing_seed``, so a generation is reproducible.
+"""
+
+from __future__ import annotations
+
+import random
+from concurrent.futures import Executor
+from itertools import repeat
+
+from .evaluation import average_results, check_buildable
+from .evolution_tasks.shared import EvaluationResult, TaskDefinition
+from .genotype import Genotype
+from .match import evaluate_match
+
+
+def pairing_rounds(
+    count: int, rounds: int, rng: random.Random
+) -> list[tuple[int, int]]:
+    """Matches ``(first, second)`` over ``count`` creatures, ``rounds`` per creature.
+
+    ``first`` starts on the -X side. A creature never meets itself unless it is
+    the only one.
+    """
+    matches: list[tuple[int, int]] = []
+    for _ in range(rounds):
+        order = list(range(count))
+        rng.shuffle(order)
+        if len(order) % 2:
+            order.append(order[0])
+        for index in range(0, len(order), 2):
+            pair = (order[index], order[index + 1])
+            matches.append(pair if rng.random() < 0.5 else pair[::-1])
+    return matches
+
+
+def evaluate_contest(
+    population: list[Genotype],
+    definition: TaskDefinition,
+    executor: Executor,
+) -> list[EvaluationResult]:
+    """Return each genotype's task result, in order, from its matches.
+
+    A creature that cannot be built is scored as failed and does not play. One
+    that fails in any of its matches (unstable, a disallowed self-collision) has
+    that failure as its result. Otherwise its result averages its matches; one
+    that played none (its opponents all failed to start) plays itself.
+    """
+    config = definition.config
+    screened = list(executor.map(_screen, population, repeat(definition)))
+    results: list[EvaluationResult | None] = [
+        definition.failed_task_callback(config, item) if isinstance(item, str) else None
+        for item in screened
+    ]
+    playable = [index for index, item in enumerate(screened) if not isinstance(item, str)]
+
+    rng = random.Random(config.pairing_seed)
+    matches = [
+        (playable[first], playable[second])
+        for first, second in pairing_rounds(len(playable), config.opponents, rng)
+    ] if playable else []
+    played = list(
+        executor.map(
+            _play_match,
+            [population[first] for first, _ in matches],
+            [population[second] for _, second in matches],
+            repeat(definition),
+        )
+    )
+    by_creature: dict[int, list[EvaluationResult]] = {index: [] for index in playable}
+    for (first, second), pair in zip(matches, played):
+        for index, result in zip((first, second), pair):
+            if result is not None:
+                by_creature[index].append(result)
+
+    for index in playable:
+        match_results = by_creature[index]
+        if not match_results:
+            match_results = [_play_match(population[index], population[index], definition)[0]]
+        failed = next(
+            (item for item in match_results if item.build_failed or item.disqualified),
+            None,
+        )
+        results[index] = failed or average_results(match_results)
+    return results
+
+
+def _screen(genotype: Genotype, definition: TaskDefinition):
+    """``None`` if the genotype builds within the task's limits, else the reason."""
+    try:
+        outcome = check_buildable(genotype, definition)
+    except Exception as error:
+        return str(error)
+    return outcome if isinstance(outcome, str) else None
+
+
+def _play_match(
+    genotype_a: Genotype, genotype_b: Genotype, definition: TaskDefinition
+) -> tuple:
+    """One match, returning the task failure result for both if simulation raises."""
+    try:
+        return evaluate_match(genotype_a, genotype_b, definition)
+    except Exception as error:
+        failed = definition.failed_task_callback(definition.config, str(error))
+        return failed, failed

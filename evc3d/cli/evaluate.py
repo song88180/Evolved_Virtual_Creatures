@@ -8,13 +8,17 @@ from typing import Sequence
 
 from ..evaluation import DEFAULT_UPRIGHT_ERROR_WEIGHT, evaluate_task
 from ..genotype_io import load_genotype_from_json
+from ..match import evaluate_match
 from .args import (
     HelpFormatter,
     add_environment_arguments,
+    add_contest_arguments,
     add_genotype_argument,
+    add_opponent_argument,
     add_target_arguments,
     add_scoring_arguments,
     resolve_task_definition,
+    validate_opponent,
     validate_task_options,
 )
 
@@ -36,10 +40,13 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     add_environment_arguments(parser, "Locomotion task to evaluate.")
     add_scoring_arguments(parser, "Measured episode duration in seconds.")
     add_target_arguments(parser)
+    add_contest_arguments(parser, include_opponents=False)
+    add_opponent_argument(parser)
     return parser
 
 
 def validate(args: argparse.Namespace) -> None:
+    validate_opponent(args)
     validate_task_options(args)
 
 
@@ -57,7 +64,20 @@ def main(argv: Sequence[str] | None = None) -> None:
 def run(args: argparse.Namespace) -> None:
     definition = resolve_task_definition(args)
     genotype = load_genotype_from_json(args.genotype)
-    result = evaluate_task(genotype, definition)
+    if definition.is_contest:
+        opponent = (
+            load_genotype_from_json(args.opponent)
+            if args.opponent is not None
+            else genotype
+        )
+        result, opponent_result = evaluate_match(genotype, opponent, definition)
+    else:
+        result = evaluate_task(genotype, definition)
+        opponent_result = None
+
+    if result is None:  # a contest whose opponent could not be built
+        print(f"Opponent failed: {opponent_result.failure_reason}")
+        return
 
     if result.disqualified:
         print(f"Disqualified: {result.failure_reason}")
@@ -91,4 +111,6 @@ def run(args: argparse.Namespace) -> None:
     print(f"Actuators: {result.actuator_count}")
     print(f"Total volume: {result.total_volume:.6f}")
     print(f"Bodies: {result.body_count}")
+    if definition.is_contest and opponent_result is not None:
+        print(f"Opponent fitness: {opponent_result.fitness:.6f}")
 

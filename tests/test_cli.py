@@ -1139,3 +1139,78 @@ def test_light_response_schedule_is_rejected_for_tasks_without_targets(capsys):
 def test_still_weight_option_reaches_the_target_config():
     args = cli.parse_args(["evaluate", "--task", "swimming_target", "--still-weight", "0"])
     assert resolve_task_definition(args).config.still_weight == 0.0
+
+
+# --- contest tasks (walking_cube) ----------------------------------------------
+
+
+def test_contest_options_reach_the_task_config():
+    args = cli.parse_args([
+        "evolve", "--task", "walking_cube", "--opponents", "5", "--cube-size", "0.3",
+        "--cube-density", "100", "--start-gap", "0.8",
+        "--control-distance-factor", "0.25", "--idle-stop-seconds", "0",
+        "--idle-speed", "0.02",
+    ])
+    config = resolve_task_definition(args).config
+    assert (config.opponents, config.cube_size, config.cube_density) == (5, 0.3, 100.0)
+    assert (config.start_gap, config.control_distance_factor) == (0.8, 0.25)
+    assert (config.idle_stop_seconds, config.idle_speed) == (0.0, 0.02)
+
+
+def test_invalid_contest_options_are_usage_errors(capsys):
+    with pytest.raises(SystemExit, match="2"):
+        cli.parse_args(["evolve", "--task", "walking_cube", "--opponents", "0"])
+    assert "--opponents must be at least 1" in capsys.readouterr().err
+
+
+def test_evolve_does_not_verify_contests(capsys):
+    args = evolve_cli.parse_args(["--task", "walking_cube"])
+    assert args.verify_top == 0
+    with pytest.raises(SystemExit, match="2"):
+        evolve_cli.parse_args(["--task", "walking_cube", "--verify-top", "3"])
+    assert "--verify-top does not apply to contest tasks" in capsys.readouterr().err
+
+
+def test_evolve_pairs_the_population_differently_each_generation():
+    args = evolve_cli.parse_args(["--task", "walking_cube", "--seed", "3"])
+    config = resolve_task_definition(args).config
+    seeds = [
+        evolve_cli._config_for_generation(config, args, generation).pairing_seed
+        for generation in (0, 1, 0)
+    ]
+    assert seeds[0] == seeds[2] != seeds[1]
+
+
+def test_opponent_option_needs_a_contest_task(capsys):
+    cli.parse_args(["evaluate", "--task", "walking_cube", "--opponent", "x.json"])
+    with pytest.raises(SystemExit, match="2"):
+        cli.parse_args(["evaluate", "--task", "walking_x", "--opponent", "x.json"])
+    assert "--opponent only applies to contest tasks" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="2"):
+        cli.parse_args(["view", "--task", "swimming_x", "--opponent", "x.json"])
+
+
+def test_evaluate_plays_a_contest_against_the_opponent(capsys):
+    cli.main([
+        "evaluate", "--task", "walking_cube", "--episode-seconds", "2",
+        "--genotype", "examples/example_genotype_neural.json",
+        "--opponent", "examples/walker_eye_graph.json",
+    ])
+    output = capsys.readouterr().out
+    assert "Match score:" in output
+    assert "Opponent cube distance:" in output
+    assert "Opponent fitness:" in output
+
+
+def test_evolve_runs_a_contest_end_to_end(tmp_path):
+    cli.main([
+        "evolve", "--task", "walking_cube", "--episode-seconds", "1.5",
+        "--genotype", "examples/example_genotype_neural.json",
+        "--population-size", "4", "--generations", "1", "--elite-count", "1",
+        "--opponents", "1", "--threads", "2", "--seed", "1",
+        "--output-dir", str(tmp_path),
+    ])
+    rows = [json.loads(line) for line in (tmp_path / "metrics.jsonl").read_text().splitlines()]
+    assert [row["generation"] for row in rows] == [0, 1]
+    assert "match_score" in rows[0]["best_metrics"]
+    assert (tmp_path / "best_genotype.json").exists()

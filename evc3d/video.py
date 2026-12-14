@@ -52,6 +52,7 @@ def save_x_axis_video(
     shadowsize: int = 4096,
     spotlight: bool = False,
     camera_circle_around: bool = False,
+    opponent: Genotype | None = None,
 ):
     """Render a selected swimming, walking, or flying task episode to MP4.
 
@@ -70,6 +71,7 @@ def save_x_axis_video(
             shadowsize=shadowsize,
             spotlight=spotlight,
             offscreen_size=(width, height),
+            opponent=opponent,
         )
     except SceneBuildError as error:
         raise RuntimeError(

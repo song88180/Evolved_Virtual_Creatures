@@ -125,6 +125,13 @@ CONFIG_FIELD_OPTIONS = (
     "stall_min_speed",
     "stall_grace_seconds",
     "stall_window_seconds",
+    "cube_size",
+    "cube_density",
+    "start_gap",
+    "control_distance_factor",
+    "idle_stop_seconds",
+    "idle_speed",
+    "opponents",
 )
 ENVIRONMENT_FIELD_OPTIONS = (
     "fluid_density",

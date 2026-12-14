@@ -11,8 +11,11 @@ from ..genotype_io import load_genotype_from_json
 from .args import (
     HelpFormatter,
     add_environment_arguments,
+    add_contest_arguments,
     add_genotype_argument,
+    add_opponent_argument,
     add_target_arguments,
+    validate_opponent,
     resolve_task_definition,
     validate_task_options,
 )
@@ -53,6 +56,8 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         physics_substeps_default=DEFAULT_VIEW_PHYSICS_SUBSTEPS,
     )
     add_target_arguments(parser, include_index=True)
+    add_contest_arguments(parser, include_opponents=False)
+    add_opponent_argument(parser)
 
     group = parser.add_argument_group("display")
     group.add_argument(
@@ -116,6 +121,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
 
 
 def validate(args: argparse.Namespace) -> None:
+    validate_opponent(args)
     if args.speed <= 0.0:
         raise ValueError("--speed must be greater than zero")
     if args.shadowsize < 1:
@@ -160,6 +166,9 @@ def run(args: argparse.Namespace) -> None:
     from ..scene import SceneBuildError, SceneInitializationError
 
     genotype = load_genotype_from_json(args.genotype)
+    opponent = (
+        load_genotype_from_json(args.opponent) if args.opponent is not None else None
+    )
     definition = resolve_task_definition(args)
 
     if args.mp4 is None:
@@ -173,6 +182,7 @@ def run(args: argparse.Namespace) -> None:
                 speed=args.speed,
                 shadowsize=args.shadowsize,
                 spotlight=args.spotlight,
+                opponent=opponent,
             )
         except (SceneBuildError, SceneInitializationError) as error:
             print(f"Cannot view creature: {error}")
@@ -197,6 +207,7 @@ def run(args: argparse.Namespace) -> None:
             shadowsize=args.shadowsize,
             spotlight=args.spotlight,
             camera_circle_around=args.camera_circle_around,
+            opponent=opponent,
         )
     except RuntimeError as error:
         print(error)

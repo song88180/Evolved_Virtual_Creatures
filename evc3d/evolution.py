@@ -21,6 +21,7 @@ import random
 from statistics import mean
 from typing import Any
 
+from .competition import evaluate_contest
 from .evaluation import evaluate_task
 from .evolution_tasks.shared import EvaluationResult, TaskDefinition
 from .genotype import Genotype
@@ -69,16 +70,26 @@ def evaluate_population(
     The caller owns the executor (normally a ``ProcessPoolExecutor``).
     ``changed_by_mutation`` optionally gives one flag per genotype, as returned
     by ``next_population_with_mutation_flags``; it is attached to each result.
+    A contest task scores the population together, by matches between its
+    creatures (``evc3d.competition``).
     """
     if changed_by_mutation is not None and len(changed_by_mutation) != len(population):
         raise ValueError("changed_by_mutation must match population length")
-    evaluated = list(
-        executor.map(
-            _evaluate_creature,
-            population,
-            repeat(definition),
+    if definition.is_contest:
+        evaluated = [
+            EvaluatedCreature(genotype=genotype, result=result)
+            for genotype, result in zip(
+                population, evaluate_contest(population, definition, executor)
+            )
+        ]
+    else:
+        evaluated = list(
+            executor.map(
+                _evaluate_creature,
+                population,
+                repeat(definition),
+            )
         )
-    )
     if changed_by_mutation is not None:
         for creature, changed in zip(evaluated, changed_by_mutation):
             creature.changed_by_mutation = changed

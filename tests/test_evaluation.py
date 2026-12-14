@@ -66,6 +66,11 @@ from evc3d.evolution_tasks.swimming_target import (
     TASK_ENVIRONMENT as SWIMMING_TARGET_ENVIRONMENT,
     fitness_callback as swimming_target_fitness,
 )
+from evc3d.evolution_tasks.walking_cube import (
+    WalkingCubeEvaluationConfig,
+    WalkingCubeEvaluationResult,
+    fitness_callback as walking_cube_fitness,
+)
 from evc3d.evolution_tasks.walking_target import (
     WalkingTargetEvaluationConfig,
     WalkingTargetEvaluationResult,
@@ -248,6 +253,12 @@ def test_task_registry_covers_every_task_and_config():
             flying_away_fitness,
             FLYING_AWAY_ENVIRONMENT,
         ),
+        "walking_cube": (
+            WalkingCubeEvaluationConfig,
+            WalkingCubeEvaluationResult,
+            walking_cube_fitness,
+            task_definition("walking_cube").environment,
+        ),
     }
 
     assert set(task_names()) == set(expected)
@@ -279,7 +290,7 @@ def test_evaluation_module_lazily_loads_builtin_tasks():
         "assert tasks.task_names() == "
         "('swimming_x', 'swimming_away', 'swimming_target', 'walking_x', "
         "'walking_away', 'walking_target', "
-        "'flying_x', 'flying_away')"
+        "'flying_x', 'flying_away', 'walking_cube')"
     )
     subprocess.run([sys.executable, "-c", script], check=True)
 
@@ -306,6 +317,7 @@ def test_evolution_tasks_package_import_has_no_registration_side_effect():
         "walking_target",
         "flying_x",
         "flying_away",
+        "walking_cube",
     ),
 )
 def test_task_module_import_does_not_import_evaluation_engine(task):

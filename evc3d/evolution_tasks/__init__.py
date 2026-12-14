@@ -13,7 +13,7 @@ from pkgutil import iter_modules
 from . import shared
 
 # Helper modules that are not tasks; every other public module here is one.
-NON_TASK_MODULES = frozenset({"shared", "config", "families", "targets"})
+NON_TASK_MODULES = frozenset({"shared", "config", "families", "targets", "contests"})
 
 
 def _cache_task_definition(

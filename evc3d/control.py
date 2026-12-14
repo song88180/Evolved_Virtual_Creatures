@@ -259,7 +259,8 @@ def _neural_observation(
         joint_position = data.qpos[qpos_adr:qpos_adr + 1]
         joint_velocity = data.qvel[qvel_adr:qvel_adr + 1]
 
-    root_body_id = 1 if model.nbody > 1 else 0
+    # The root of this joint's creature (body 1 unless several share the model).
+    root_body_id = int(model.body_rootid[model.jnt_bodyid[joint_id]])
     root_rotation = data.xmat[root_body_id].reshape(3, 3)
     root_angular_velocity = data.cvel[root_body_id, :3]
     root_linear_velocity = data.cvel[root_body_id, 3:6]

@@ -133,6 +133,14 @@ def format_run_header(
     ]
     if hasattr(config, "target_seed"):
         lines.append(_row("Targets", _target_policy(args)))
+    if hasattr(config, "pairing_seed"):
+        lines.append(
+            _row(
+                "Matches",
+                f"{config.opponents} per creature, new pairing every generation; "
+                "fitness is relative to the generation",
+            )
+        )
     lines += [
         "",
         _section("Output"),

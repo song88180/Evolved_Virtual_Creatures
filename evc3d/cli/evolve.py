@@ -36,6 +36,7 @@ from .args import (
     DEFAULT_GENOTYPE_PATH,
     HelpFormatter,
     add_environment_arguments,
+    add_contest_arguments,
     add_genotype_argument,
     add_target_arguments,
     add_mutation_arguments,
@@ -100,6 +101,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     )
     add_scoring_arguments(parser, "Evaluation episode duration in seconds.")
     add_target_arguments(parser)
+    add_contest_arguments(parser)
     parser.add_argument(
         "--light-response-schedule",
         type=_parse_weight_range,
@@ -278,6 +280,12 @@ def validate(args: argparse.Namespace) -> None:
         raise ValueError("--max-mutations must be >= --min-mutations >= 0")
     if args.initial_mutations < 0:
         raise ValueError("--initial-mutations must be non-negative")
+    if task_definition(args.task).is_contest:
+        # Fitness is relative to the opponents, so there is no score to verify
+        # (verification re-scores a creature alone with finer physics).
+        if args.verify_top:
+            raise ValueError("--verify-top does not apply to contest tasks")
+        args.verify_top = 0
     if args.verify_top is None:
         # The default and bare --verify-top: verify exactly the creatures kept
         # as elites. Without verification the coarse task physics lets
@@ -421,7 +429,9 @@ def run(args: argparse.Namespace) -> None:
                     verification_cache,
                 )
             best = evaluated[0]
-            new_best = best_of(best_so_far, best)
+            # A contest fitness is relative to that generation's opponents, so
+            # it cannot be compared across generations: keep the latest best.
+            new_best = best_of(None if definition.is_contest else best_so_far, best)
             if new_best is not best_so_far:
                 best_environment = generation_environment
                 best_config = generation_config
@@ -542,10 +552,15 @@ def _environment_for_generation(
 def _config_for_generation(config, args: argparse.Namespace, generation: int):
     """Return the task config with any generation-dependent settings.
 
-    Target tasks draw new targets each generation unless --target-resample is
-    ``fixed``: the target seed is derived from the run seed, the configured
-    target seed, and the generation, so a run is still reproducible.
+    Contest tasks pair their population differently each generation. Target
+    tasks draw new targets each generation unless --target-resample is
+    ``fixed``. Either seed is derived from the run seed, the configured seed,
+    and the generation, so a run is still reproducible.
     """
+    if hasattr(config, "pairing_seed"):
+        # Contests pair the population anew every generation.
+        seed_text = f"{args.seed}:{config.pairing_seed}:{generation}"
+        config = replace(config, pairing_seed=random.Random(seed_text).randrange(2**32))
     if not hasattr(config, "target_seed"):
         return config
     if args.light_response_schedule is not None:

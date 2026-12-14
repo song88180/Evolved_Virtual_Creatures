@@ -15,11 +15,12 @@ import xml.etree.ElementTree as ET
 
 import mujoco
 
-from .control import BrainRuntime, apply_controller, create_brain_runtime
+from .control import BrainRuntime, NeuralRuntime, apply_controller, create_brain_runtime
 from .controller_spec import ActuatorController
 from .evolution_tasks.shared import DISALLOWED_COLLISION_REASON, TaskDefinition
 from .genotype import Genotype
 from .graph_analysis import PhenotypeBuildAbort
+from .match import MatchBuildFailure, build_match
 from .phenotype import PhenotypeBuilder
 from .simulation import (
     has_nonparent_self_collision,
@@ -43,13 +44,28 @@ class SceneInitializationError(RuntimeError):
 
 
 @dataclass
+class Pilot:
+    """A further creature's controllers, for a scene with several creatures."""
+
+    controllers: list[ActuatorController]
+    brain: BrainRuntime | NeuralRuntime | None = None
+
+
+@dataclass
 class Scene:
+    """A model ready to step; ``root_body_id`` is the body a camera follows.
+
+    ``controllers`` and ``brain`` drive the first creature, ``companions`` any
+    others (a contest's opponent, whose camera target is the cube).
+    """
+
     model: mujoco.MjModel
     data: mujoco.MjData
     controllers: list[ActuatorController]
     root_body_id: int
     floor_geom_id: int
-    brain: BrainRuntime | None = None
+    brain: BrainRuntime | NeuralRuntime | None = None
+    companions: tuple[Pilot, ...] = ()
 
 
 def prepare_scene(
@@ -59,8 +75,21 @@ def prepare_scene(
     shadowsize: int = 4096,
     spotlight: bool = False,
     offscreen_size: tuple[int, int] | None = None,
+    opponent: Genotype | None = None,
 ) -> Scene:
-    """Build, light, and place a creature exactly as the scored rollout starts."""
+    """Build, light, and place a creature exactly as the scored rollout starts.
+
+    A contest task shows ``genotype`` (on the -X side) against ``opponent``
+    (default: itself) and a cube; the camera follows the cube.
+    """
+    if definition.is_contest:
+        return _prepare_contest_scene(
+            (genotype, genotype if opponent is None else opponent),
+            definition,
+            shadowsize,
+            spotlight,
+            offscreen_size,
+        )
     config = definition.config
     environment = definition.environment
     try:
@@ -72,19 +101,7 @@ def prepare_scene(
     root_body_name = builder.root_body_name
     mjcf = _track_light(mjcf, root_body_name, spotlight)
     model = mujoco.MjModel.from_xml_string(mjcf)
-    _configure_light(model, shadowsize, spotlight)
-    floor_geom_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
-    if floor_geom_id >= 0:
-        floor_material_id = model.geom_matid[floor_geom_id]
-        if floor_material_id >= 0:
-            model.mat_texrepeat[floor_material_id] *= FLOOR_TEXTURE_SCALE
-        # Zero plane extents make MuJoCo render the floor to the horizon.
-        # Plane contacts are unbounded either way, so physics is unchanged.
-        model.geom_size[floor_geom_id, :2] = 0.0
-    if offscreen_size is not None:
-        width, height = offscreen_size
-        model.vis.global_.offwidth = max(model.vis.global_.offwidth, width)
-        model.vis.global_.offheight = max(model.vis.global_.offheight, height)
+    floor_geom_id = _prepare_display(model, shadowsize, spotlight, offscreen_size)
 
     data = mujoco.MjData(model)
     failure = start_episode(model, data, config, environment)
@@ -118,6 +135,57 @@ def prepare_scene(
     )
 
 
+def _prepare_display(
+    model: mujoco.MjModel,
+    shadowsize: int,
+    spotlight: bool,
+    offscreen_size: tuple[int, int] | None,
+) -> int:
+    """Tune lighting, floor, and offscreen size for display; return the floor geom id."""
+    _configure_light(model, shadowsize, spotlight)
+    floor_geom_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    if floor_geom_id >= 0:
+        floor_material_id = model.geom_matid[floor_geom_id]
+        if floor_material_id >= 0:
+            model.mat_texrepeat[floor_material_id] *= FLOOR_TEXTURE_SCALE
+        # Zero plane extents make MuJoCo render the floor to the horizon.
+        # Plane contacts are unbounded either way, so physics is unchanged.
+        model.geom_size[floor_geom_id, :2] = 0.0
+    if offscreen_size is not None:
+        width, height = offscreen_size
+        model.vis.global_.offwidth = max(model.vis.global_.offwidth, width)
+        model.vis.global_.offheight = max(model.vis.global_.offheight, height)
+    return floor_geom_id
+
+
+def _prepare_contest_scene(
+    genotypes: tuple[Genotype, Genotype],
+    definition: TaskDefinition,
+    shadowsize: int,
+    spotlight: bool,
+    offscreen_size: tuple[int, int] | None,
+) -> Scene:
+    """Build and start a match exactly as the scored contest starts."""
+    try:
+        match = build_match(genotypes, definition)
+    except MatchBuildFailure as error:
+        raise SceneBuildError(str(error)) from error
+    floor_geom_id = _prepare_display(match.model, shadowsize, spotlight, offscreen_size)
+    failures = match.start()
+    if failures:
+        raise SceneInitializationError("; ".join(failures.values()))
+    first, second = match.contestants
+    return Scene(
+        match.model,
+        match.data,
+        first.controllers,
+        match.cube_body_id,
+        floor_geom_id,
+        first.brain,
+        companions=(Pilot(second.controllers, second.brain),),
+    )
+
+
 def step_scene(scene: Scene, definition: TaskDefinition) -> str | None:
     """Apply the controller and advance one control step; return a failure reason, if any.
 
@@ -126,6 +194,8 @@ def step_scene(scene: Scene, definition: TaskDefinition) -> str | None:
     """
     config = definition.config
     apply_controller(scene.model, scene.data, scene.controllers, scene.brain)
+    for pilot in scene.companions:
+        apply_controller(scene.model, scene.data, pilot.controllers, pilot.brain)
     for _ in range(definition.environment.physics_substeps):
         previous_time = float(scene.data.time)
         mujoco.mj_step(scene.model, scene.data)

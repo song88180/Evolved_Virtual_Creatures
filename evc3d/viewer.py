@@ -20,6 +20,7 @@ def launch_viewer(
     speed: float = 1.0,
     shadowsize: int = 4096,
     spotlight: bool = False,
+    opponent: Genotype | None = None,
 ) -> None:
     """Simulate a genotype in its task environment until the window is closed.
 
@@ -27,13 +28,15 @@ def launch_viewer(
     controller), runs past the task's episode length, and is paced so that
     simulated time advances at ``speed`` times real time. If the simulation
     fails (e.g. becomes numerically unstable), stepping stops, the reason is
-    printed, and the window stays open on the last valid state.
+    printed, and the window stays open on the last valid state. A contest task
+    shows ``genotype`` against ``opponent`` (default: itself).
     """
     scene = prepare_scene(
         genotype,
         definition,
         shadowsize=shadowsize,
         spotlight=spotlight,
+        opponent=opponent,
     )
     data = scene.data
 

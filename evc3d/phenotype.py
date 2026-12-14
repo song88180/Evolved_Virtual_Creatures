@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import xml.etree.ElementTree as ET
 
 from .brain_compile import BrainInstance, compile_brain
@@ -46,8 +46,19 @@ LIGHT_SOURCE_RADIUS = 0.08
 # -----------------------------
 
 class PhenotypeBuilder:
-    def __init__(self, genotype: Genotype, definition: TaskDefinition):
+    def __init__(
+        self,
+        genotype: Genotype,
+        definition: TaskDefinition,
+        name_prefix: str = "",
+        collision_bits: Tuple[int, int] | None = None,
+    ):
         """Prepare to build ``genotype`` exactly as ``definition`` evaluates it.
+
+        ``name_prefix`` starts every body, joint, and motor name, so several
+        creatures can share one model (see ``build``'s ``companions``).
+        ``collision_bits`` is an optional ``(contype, conaffinity)`` pair for
+        this creature's geoms in place of the environment's.
 
         The task supplies the body limit (``config.max_body_count``), the physical
         environment, and the collision rule: body parts collide with each other
@@ -62,6 +73,8 @@ class PhenotypeBuilder:
         self.definition = definition
         self.max_body_count = config.max_body_count
         self.environment = definition.environment
+        self.name_prefix = name_prefix
+        self.collision_bits = collision_bits
         self.self_collision = config.self_collision or config.disallow_collision
         self.body_counter = 0
         self.joint_counter = 0
@@ -81,30 +94,58 @@ class PhenotypeBuilder:
 
     def new_body_name(self, node_name: str) -> str:
         self.body_counter += 1
-        return f"{node_name}_{self.body_counter}"
+        return f"{self.name_prefix}{node_name}_{self.body_counter}"
 
     def new_joint_name(self, node_name: str) -> str:
         self.joint_counter += 1
-        return f"{node_name}_joint_{self.joint_counter}"
+        return f"{self.name_prefix}{node_name}_joint_{self.joint_counter}"
 
     def new_motor_name(self, joint_name: str) -> str:
         self.motor_counter += 1
         return f"{joint_name}_motor_{self.motor_counter}"
 
-    def build(self) -> str:
-        GenotypeGraphAnalyzer(self.genotype, self.max_body_count).validate()
-        self.actuator_controllers = []
-        self.control_orders = {}
-        self.brain_instances = []
-        self.brain_spec = None
-        self._brain_stack = []
-        self.eyes = []
+    def build(
+        self,
+        companions: Sequence["PhenotypeBuilder"] = (),
+        arena: Callable[[ET.Element], None] | None = None,
+    ) -> str:
+        """Return the MJCF of this creature in its task environment.
+
+        ``companions`` are other builders (with their own ``name_prefix``)
+        whose creatures are added to the same model, after this one; ``arena``
+        is called with the worldbody last, to add anything else (a contest's
+        cube). Both are for scenes with several creatures, whose root bodies
+        are then all free bodies of the worldbody.
+        """
         self.mujoco_xml = ET.Element("mujoco", model="genotype_creature")
         self.configure_model()
 
         worldbody = ET.SubElement(self.mujoco_xml, "worldbody")
         self.add_world_elements(worldbody)
         self.actuator_xml = ET.SubElement(self.mujoco_xml, "actuator")
+
+        self.add_creature(worldbody, self.actuator_xml)
+        for companion in companions:
+            companion.add_creature(worldbody, self.actuator_xml)
+        if arena is not None:
+            arena(worldbody)
+
+        ET.indent(self.mujoco_xml, space="  ")
+        return ET.tostring(self.mujoco_xml, encoding="unicode")
+
+    def add_creature(self, worldbody: ET.Element, actuator_xml: ET.Element) -> None:
+        """Add this creature's bodies to ``worldbody`` and its motors to ``actuator_xml``."""
+        GenotypeGraphAnalyzer(self.genotype, self.max_body_count).validate()
+        self.actuator_xml = actuator_xml
+        self.body_counter = 0
+        self.joint_counter = 0
+        self.motor_counter = 0
+        self.actuator_controllers = []
+        self.control_orders = {}
+        self.brain_instances = []
+        self.brain_spec = None
+        self._brain_stack = []
+        self.eyes = []
 
         root_node = self.genotype.nodes[self.genotype.root]
         root_body = self.create_body(
@@ -131,9 +172,6 @@ class PhenotypeBuilder:
 
         if self.genotype.control_mode == "graph":
             self.brain_spec = compile_brain(self.genotype, self.brain_instances)
-
-        ET.indent(self.mujoco_xml, space="  ")
-        return ET.tostring(self.mujoco_xml, encoding="unicode")
 
     def configure_model(self):
         if self.mujoco_xml is None:
@@ -193,14 +231,19 @@ class PhenotypeBuilder:
             geom_default.set("fluidshape", self.environment.fluid_shape)
         if self.environment.fluid_coef is not None:
             geom_default.set("fluidcoef", vec_to_str(self.environment.fluid_coef))
-        geom_default.set("contype", str(
-            self.environment.self_collision_contype if self.self_collision
-            else self.environment.creature_contype
-        ))
-        geom_default.set("conaffinity", str(
-            self.environment.self_collision_conaffinity if self.self_collision
-            else self.environment.creature_conaffinity
-        ))
+        contype, conaffinity = self.collision_bits or (
+            (
+                self.environment.self_collision_contype,
+                self.environment.self_collision_conaffinity,
+            )
+            if self.self_collision
+            else (
+                self.environment.creature_contype,
+                self.environment.creature_conaffinity,
+            )
+        )
+        geom_default.set("contype", str(contype))
+        geom_default.set("conaffinity", str(conaffinity))
 
         joint_default = ET.SubElement(default, "joint")
         joint_default.set("limited", "true")
@@ -537,6 +580,10 @@ class PhenotypeBuilder:
             geom.set("size", vec_to_str(size))
             geom.set("pos", vec_to_str(geom_center))
         geom.set("rgba", EYE_RGBA if node.part == EYE_PART else BODY_RGBA)
+        if self.collision_bits is not None:
+            # Per geom: the model's geom default belongs to the first creature.
+            geom.set("contype", str(self.collision_bits[0]))
+            geom.set("conaffinity", str(self.collision_bits[1]))
 
     def next_depths(
         self,

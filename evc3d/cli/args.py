@@ -332,6 +332,99 @@ def add_target_arguments(
         )
 
 
+def add_contest_arguments(
+    parser: argparse.ArgumentParser,
+    *,
+    include_opponents: bool = True,
+) -> None:
+    """Options of head-to-head contest tasks (ignored by other tasks).
+
+    ``include_opponents`` adds --opponents, the matches each creature plays
+    per generation (``evolve``; scoring one match plays exactly one).
+    """
+    group = parser.add_argument_group("contest (walking_cube only)")
+    if include_opponents:
+        group.add_argument(
+            "--opponents",
+            type=int,
+            default=None,
+            help=(
+                "Matches each creature plays per generation, each against a "
+                "different creature of the same generation. (default: task "
+                "default, 3)"
+            ),
+        )
+    group.add_argument(
+        "--cube-size",
+        type=float,
+        default=None,
+        help="Edge length of the cube in meters. (default: task default, 0.4)",
+    )
+    group.add_argument(
+        "--cube-density",
+        type=float,
+        default=None,
+        help="Density of the cube in kg/m^3. (default: task default, 200)",
+    )
+    group.add_argument(
+        "--start-gap",
+        type=float,
+        default=None,
+        help=(
+            "Distance in meters from the cube's near face to the part of each "
+            "creature nearest it at the start. (default: task default, 0.5)"
+        ),
+    )
+    group.add_argument(
+        "--control-distance-factor",
+        type=float,
+        default=None,
+        help=(
+            "Factor, above 0 and at most 1, applied to the distance of a "
+            "creature touching the cube from the side opposite its center of "
+            "mass. (default: task default, 0.5)"
+        ),
+    )
+    group.add_argument(
+        "--idle-stop-seconds",
+        type=float,
+        default=None,
+        help=(
+            "End a match once nothing has moved faster than --idle-speed for "
+            "this many seconds; 0 turns it off. (default: task default, 1.0)"
+        ),
+    )
+    group.add_argument(
+        "--idle-speed",
+        type=float,
+        default=None,
+        help=(
+            "Speed (m/s or rad/s) at or below which nothing counts as moving. "
+            "(default: task default, 0.01)"
+        ),
+    )
+
+
+def add_opponent_argument(parser: argparse.ArgumentParser) -> None:
+    """Option naming the second creature of a contest (``evaluate``, ``view``)."""
+    parser.add_argument(
+        "--opponent",
+        type=Path,
+        default=None,
+        help=(
+            "Contest tasks: genotype JSON path of the creature to compete "
+            "against; --genotype starts on the -X side. (default: the same "
+            "genotype, playing against itself)"
+        ),
+    )
+
+
+def validate_opponent(args: argparse.Namespace) -> None:
+    """Reject --opponent for a task that is not a contest."""
+    if args.opponent is not None and not task_definition(args.task).is_contest:
+        raise ValueError(f"--opponent only applies to contest tasks, not {args.task}")
+
+
 def add_mutation_arguments(parser: argparse.ArgumentParser) -> None:
     """Options that restrict which genotype mutations may be applied."""
     group = parser.add_argument_group("mutation")
