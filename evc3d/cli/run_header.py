@@ -135,6 +135,7 @@ def format_run_header(
         _row("Workers", f"{worker_count} processes"),
         _row("Verification", _verification_policy(args, environment.physics_substeps)),
         _row("Eye evolution", "on" if args.eye_evolution else "off"),
+        _row("Mesh shape", getattr(args, "mesh_shape", None) or "off"),
     ]
     if hasattr(config, "target_seed"):
         lines.append(_row("Targets", _target_policy(args)))

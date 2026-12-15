@@ -34,6 +34,7 @@ from .simulation import (
     has_floor_contact,
     has_floor_penetration,
     has_nonparent_self_collision,
+    mesh_hull_volume,
     simulation_failure_reason,
     start_episode,
 )
@@ -711,6 +712,8 @@ def _creature_body_volumes(model: mujoco.MjModel) -> dict[int, float]:
             radius = float(size[0])
             half_length = float(size[1])
             volume = 2.0 * math.pi * radius * radius * half_length
+        elif geom_type == mujoco.mjtGeom.mjGEOM_MESH:
+            volume = mesh_hull_volume(model, int(model.geom_dataid[geom_id]))
         else:
             continue
         body_volumes[body_id] += volume

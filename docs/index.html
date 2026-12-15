@@ -150,7 +150,16 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
             <code>ellipsoid</code>, <code>capsule</code>, or
             <code>cylinder</code>. The <code>size</code> vector stores local
             bounding half extents. Capsules and cylinders use local X as their
-            main axis and normalize Y/Z to the same circular radius. Nodes and
+            main axis and normalize Y/Z to the same circular radius.
+            A node may instead be a <em>mesh</em> with an evolvable shape:
+            <code>radial_mesh</code> (a 42-vertex sphere with one radius per
+            vertex), <code>hull_mesh</code> (the convex hull of 4 to 32
+            points), or <code>superquadric</code> (roundness, taper, bend and
+            twist). Its <code>mesh</code> field describes the shape inside the
+            unit cube, and <code>size</code> still stretches it to the part's
+            half extents (see <code>examples/mesh_*.json</code>). MuJoCo
+            collides a mesh, and takes its mass, as its convex hull; children
+            attach on the mesh surface. Nodes and
             connections may also include <code>orientation</code> as
             Euler angles in degrees. A root node orientation rotates the root
             body relative to world axes. A connection orientation rotates the
@@ -239,7 +248,7 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                 <tr>
                   <td><code>evc3d mutate</code></td>
                   <td>Write a randomly mutated copy of a genotype.</td>
-                  <td><code>--genotype</code>, <code>--output</code> (required), <code>--mutations</code>, <code>--seed</code>, <code>--allow-slide-joint</code>, <code>--eye-evolution</code>.</td>
+                  <td><code>--genotype</code>, <code>--output</code> (required), <code>--mutations</code>, <code>--seed</code>, <code>--allow-slide-joint</code>, <code>--eye-evolution</code>, <code>--mesh-shape</code>.</td>
                 </tr>
                 <tr>
                   <td><code>evc3d build</code></td>
@@ -264,7 +273,7 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
                 <tr>
                   <td><code>evc3d evolve</code></td>
                   <td>Run population-based mutation search for the selected task.</td>
-                  <td><code>--task</code>, <code>--population-size</code>, <code>--generations</code>, <code>--elite-count</code>, <code>--self-collision</code>, <code>--disallow-collision</code>, <code>--allow-slide-joint</code>, <code>--eye-evolution</code>/<code>--no-eye-evolution</code> (default: on only for <code>swimming_target</code>), <code>--target-resample</code> (<code>generation</code> or <code>fixed</code>), <code>--opponents N</code> (<code>walking_cube</code>: matches each creature plays per generation; <code>--verify-top</code> does not apply), <code>--verify-top N</code> (on by default: each generation the best <code>--elite-count</code> creatures are re-scored with finer RK4 physics, so integration-error exploits cannot win; <code>--no-verify-top</code> turns it off), <code>--seed</code>, <code>--title</code>, <code>--max-body-count</code>. Prints a settings summary before generation 0 and saves it as <code>run_info.txt</code>.</td>
+                  <td><code>--task</code>, <code>--population-size</code>, <code>--generations</code>, <code>--elite-count</code>, <code>--self-collision</code>, <code>--disallow-collision</code>, <code>--allow-slide-joint</code>, <code>--eye-evolution</code>/<code>--no-eye-evolution</code> (default: on only for <code>swimming_target</code>), <code>--mesh-shape</code> (<code>radial_mesh</code>, <code>hull_mesh</code> or <code>superquadric</code>: shape mutations and fresh parts may also use that one mesh kind; default off), <code>--target-resample</code> (<code>generation</code> or <code>fixed</code>), <code>--opponents N</code> (<code>walking_cube</code>: matches each creature plays per generation; <code>--verify-top</code> does not apply), <code>--verify-top N</code> (on by default: each generation the best <code>--elite-count</code> creatures are re-scored with finer RK4 physics, so integration-error exploits cannot win; <code>--no-verify-top</code> turns it off), <code>--seed</code>, <code>--title</code>, <code>--max-body-count</code>. Prints a settings summary before generation 0 and saves it as <code>run_info.txt</code>.</td>
                 </tr>
               </tbody>
             </table>

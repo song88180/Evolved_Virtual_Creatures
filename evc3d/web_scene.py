@@ -50,7 +50,21 @@ class WebScene:
             role = "cube" if i == cube else "a" if root == first else "b"
             if role != "cube":
                 self.roots[role] = root
-            self.geometry.append([int(model.geom_type[i]), model.geom_size[i].tolist(), role])
+            spec = [int(model.geom_type[i]), model.geom_size[i].tolist(), role]
+            if model.geom_type[i] == mujoco.mjtGeom.mjGEOM_MESH:
+                # Mesh body parts: vertices (geom frame) and triangles.
+                mesh = int(model.geom_dataid[i])
+                vertices = model.mesh_vert[
+                    model.mesh_vertadr[mesh]:model.mesh_vertadr[mesh] + model.mesh_vertnum[mesh]
+                ]
+                faces = model.mesh_face[
+                    model.mesh_faceadr[mesh]:model.mesh_faceadr[mesh] + model.mesh_facenum[mesh]
+                ]
+                spec += [
+                    [round(float(value), 6) for value in vertices.ravel()],
+                    [int(value) for value in faces.ravel()],
+                ]
+            self.geometry.append(spec)
         self.failure = None
 
     def initial(self):

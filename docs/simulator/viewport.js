@@ -2,8 +2,17 @@ import * as T from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 
 // MuJoCo uses half sizes and aligns cylinders and capsules with their local Z.
-function shape([type, [x, y, z]]) {
+function shape([type, [x, y, z], , vertices, faces]) {
   switch (type) {
+    case 7: {  // mesh body part: flat-shaded triangles in the geom frame
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+      geometry.setIndex(faces);
+      const flat = geometry.toNonIndexed();
+      geometry.dispose();
+      flat.computeVertexNormals();
+      return flat;
+    }
     case 2: return new T.SphereGeometry(x, 24, 16);
     case 3: return new T.CapsuleGeometry(x, 2*y, 12, 32).rotateX(Math.PI/2);
     case 4: return new T.SphereGeometry(1, 40, 24).scale(x, y, z);

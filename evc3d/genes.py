@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
-from typing import List, Tuple
+from typing import List, Optional, Tuple, Union
 
 from .brain_genes import BrainGene
 from .constants import FACE_NORMALS
@@ -24,7 +24,32 @@ PART_TYPES = (BODY_PART, EYE_PART)
 EYE_SHAPE = "sphere"
 # Every eye is a sphere of this fixed radius in meters; its size never mutates.
 EYE_RADIUS = 0.01
-ALL_SHAPES = (*BODY_SHAPES, EYE_SHAPE)
+# Mesh shapes (evc3d.mesh) are body shapes too, but stay out of BODY_SHAPES:
+# a run reaches at most one of them, only when it opts in (--mesh-shape).
+# Mesh body shapes (geometry in evc3d.mesh, which needs numpy; genotype code
+# imports it only when a mesh needs it, so plain genotypes stay numpy-free).
+RADIAL_MESH = "radial_mesh"
+HULL_MESH = "hull_mesh"
+SUPERQUADRIC = "superquadric"
+MESH_SHAPES = (RADIAL_MESH, HULL_MESH, SUPERQUADRIC)
+RADIAL_VERTEX_COUNT = 42
+MIN_RADIAL_RADIUS = 0.2
+MAX_RADIAL_RADIUS = 1.0
+MIN_HULL_POINTS = 4
+MAX_HULL_POINTS = 32
+# A hull whose points are this close to a plane (in unit-cube coordinates) is
+# flat, and MuJoCo cannot build a solid from it.
+MIN_HULL_THICKNESS = 0.05
+SUPERQUADRIC_EXPONENT_RANGE = (0.1, 3.0)
+SUPERQUADRIC_TAPER_LIMIT = 0.9
+SUPERQUADRIC_BEND_LIMIT = 1.0
+SUPERQUADRIC_TWIST_LIMIT = 180.0
+# Default mesh genes: a polyhedron touching the size box, and the box itself.
+DEFAULT_RADIAL_RADII = (1.0,) * RADIAL_VERTEX_COUNT
+DEFAULT_HULL_POINTS = tuple(
+    (x, y, z) for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)
+)
+ALL_SHAPES = (*BODY_SHAPES, EYE_SHAPE, *MESH_SHAPES)
 MIN_BODY_SIZE = 0.01
 MAX_BODY_SIZE = 1.0
 CONTROL_MODES = ("neural", "sine", "graph")
@@ -234,6 +259,103 @@ class ConnectionGene:
         )
 
 
+def _finite_tuple(values, field_name: str) -> Tuple[float, ...]:
+    normalized = tuple(float(value) for value in values)
+    if any(not math.isfinite(value) for value in normalized):
+        raise ValueError(f"{field_name} values must be finite")
+    return normalized
+
+
+def _check_range(values, low: float, high: float, field_name: str) -> None:
+    if any(value < low - 1e-12 or value > high + 1e-12 for value in values):
+        raise ValueError(f"{field_name} values must be between {low:g} and {high:g}")
+
+
+@dataclass
+class RadialMeshGene:
+    """``radial_mesh`` shape: one radius per icosphere vertex (evc3d.mesh),
+    as the fraction of the way from the center to the size box."""
+
+    radii: Tuple[float, ...] = DEFAULT_RADIAL_RADII
+
+    def __post_init__(self):
+        self.radii = _finite_tuple(self.radii, "radii")
+        if len(self.radii) != RADIAL_VERTEX_COUNT:
+            raise ValueError(f"radii must contain exactly {RADIAL_VERTEX_COUNT} values")
+        _check_range(self.radii, MIN_RADIAL_RADIUS, MAX_RADIAL_RADIUS, "radii")
+
+
+@dataclass
+class HullMeshGene:
+    """``hull_mesh`` shape: the convex hull of points in the unit cube."""
+
+    points: Tuple[Tuple[float, float, float], ...] = DEFAULT_HULL_POINTS
+
+    def __post_init__(self):
+        self.points = tuple(_finite_tuple(point, "points") for point in self.points)
+        if any(len(point) != 3 for point in self.points):
+            raise ValueError("each hull point must have exactly 3 coordinates")
+        if not MIN_HULL_POINTS <= len(self.points) <= MAX_HULL_POINTS:
+            raise ValueError(
+                f"a hull mesh needs {MIN_HULL_POINTS} to {MAX_HULL_POINTS} points"
+            )
+        for point in self.points:
+            _check_range(point, -1.0, 1.0, "points")
+        from .mesh import hull_thickness
+
+        if hull_thickness(self.points) < MIN_HULL_THICKNESS:
+            raise ValueError("hull points are (nearly) flat; they must span a solid")
+
+
+@dataclass
+class SuperquadricGene:
+    """``superquadric`` shape (evc3d.mesh): polar axis along local x."""
+
+    exponents: Tuple[float, float] = (1.0, 1.0)
+    taper: Tuple[float, float] = (0.0, 0.0)
+    bend: float = 0.0
+    twist: float = 0.0
+
+    def __post_init__(self):
+        self.exponents = _finite_tuple(self.exponents, "exponents")
+        self.taper = _finite_tuple(self.taper, "taper")
+        if len(self.exponents) != 2 or len(self.taper) != 2:
+            raise ValueError("exponents and taper must contain exactly two values")
+        _check_range(self.exponents, *SUPERQUADRIC_EXPONENT_RANGE, "exponents")
+        _check_range(self.taper, -SUPERQUADRIC_TAPER_LIMIT, SUPERQUADRIC_TAPER_LIMIT, "taper")
+        (self.bend,) = _finite_tuple((self.bend,), "bend")
+        (self.twist,) = _finite_tuple((self.twist,), "twist")
+        _check_range((self.bend,), -SUPERQUADRIC_BEND_LIMIT, SUPERQUADRIC_BEND_LIMIT, "bend")
+        _check_range((self.twist,), -SUPERQUADRIC_TWIST_LIMIT, SUPERQUADRIC_TWIST_LIMIT, "twist")
+
+
+MeshGene = Union[RadialMeshGene, HullMeshGene, SuperquadricGene]
+MESH_GENE_TYPES = {
+    RADIAL_MESH: RadialMeshGene,
+    HULL_MESH: HullMeshGene,
+    SUPERQUADRIC: SuperquadricGene,
+}
+
+
+def mesh_gene_for_primitive(
+    mesh_shape: str,
+    primitive_shape: str,
+    size: Tuple[float, float, float],
+) -> MeshGene:
+    """A ``mesh_shape`` gene that looks like ``primitive_shape`` of ``size``."""
+    from . import mesh as mesh_geometry
+
+    if mesh_shape == RADIAL_MESH:
+        return RadialMeshGene(mesh_geometry.radial_radii_for_primitive(primitive_shape, size))
+    if mesh_shape == HULL_MESH:
+        return HullMeshGene(mesh_geometry.hull_points_for_primitive(primitive_shape, size))
+    if mesh_shape == SUPERQUADRIC:
+        return SuperquadricGene(
+            exponents=mesh_geometry.SUPERQUADRIC_EXPONENTS_FOR_PRIMITIVE[primitive_shape]
+        )
+    raise ValueError(f"Not a mesh shape: {mesh_shape!r}")
+
+
 @dataclass
 class NodeGene:
     name: str
@@ -250,10 +372,28 @@ class NodeGene:
     # leaves (no child connections). A 0.01 m eye with its own joint gets huge
     # drag accelerations and makes the simulation numerically unstable.
     part: str = BODY_PART
+    # Mesh shapes only (shape in MESH_SHAPES): the shape inside the unit cube,
+    # stretched to ``size``. Omitted in JSON for a mesh shape, it defaults to
+    # the gene type's default (a boxy radial mesh, the cube's corners, or an
+    # ellipsoid-like superquadric).
+    mesh: Optional[MeshGene] = None
 
     def __post_init__(self):
         if isinstance(self.brain, dict):
             self.brain = BrainGene(**self.brain)
+        if self.shape in MESH_SHAPES:
+            gene_type = MESH_GENE_TYPES[self.shape]
+            if self.mesh is None:
+                self.mesh = gene_type()
+            elif isinstance(self.mesh, dict):
+                self.mesh = gene_type(**self.mesh)
+            elif not isinstance(self.mesh, gene_type):
+                raise ValueError(
+                    f"A {self.shape!r} node needs a {gene_type.__name__}, "
+                    f"not {type(self.mesh).__name__}"
+                )
+        elif self.mesh is not None:
+            raise ValueError(f"Only mesh shapes have a mesh gene, not {self.shape!r}")
         if self.part not in PART_TYPES:
             raise ValueError(
                 f"Unknown part type {self.part!r}; expected one of "

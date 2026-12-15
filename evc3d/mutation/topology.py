@@ -8,7 +8,7 @@ import random
 
 from ..controller_spec import NEURAL_INPUT_DIMS
 from ..genes import (
-    BODY_SHAPES,
+    MESH_SHAPES,
     EYE_PART,
     EYE_RADIUS,
     EYE_SHAPE,
@@ -267,6 +267,7 @@ class TopologyMutationMixin(MutationSettings):
         ):
             node.part = EYE_PART
             node.shape = EYE_SHAPE
+            node.mesh = None
             node.size = self._eye_size(node.size)
             node.joint_type = "fixed"
         return node
@@ -280,18 +281,23 @@ class TopologyMutationMixin(MutationSettings):
         parent_node: NodeGene,
         random_source: random.Random,
     ) -> NodeGene:
-        return NodeGene(
+        node = NodeGene(
             name=self._new_node_name("node"),
             size=self._random_child_size_from_parent(parent_node, random_source),
             joint_type=random_source.choice(
                 self._child_joint_types_for_mutation()
             ),
-            shape=random_source.choice(BODY_SHAPES),
+            shape=self._random_mesh_shape_choice(random_source),
             recursive_limit=random_source.randint(1, 8),
             orientation=tuple(
                 random_source.uniform(-180.0, 180.0) for _ in range(3)
             ),
         )
+        if node.shape in MESH_SHAPES:
+            # Start from an ellipsoid-like mesh, then make it a little different.
+            self._repair_node_mesh(node, "ellipsoid")
+            self._mutate_node_mesh(node, random_source)
+        return node
 
     def _random_fresh_connection(
         self,
@@ -560,9 +566,14 @@ class TopologyMutationMixin(MutationSettings):
             "recursive_limit",
             "orientation",
         )
+        if node.shape in MESH_SHAPES:
+            mutable_fields = (*mutable_fields, "mesh")
         field_name = random_source.choice(mutable_fields)
         if node.part == EYE_PART and field_name in ("shape", "size", "joint_type"):
             field_name = "orientation"  # an eye's shape, size and joint are fixed
+        if field_name == "mesh":
+            self._mutate_node_mesh(node, random_source)
+            return "mesh"
         base_path = ("new_node", node, field_name)
         value = getattr(node, field_name)
 
@@ -587,6 +598,8 @@ class TopologyMutationMixin(MutationSettings):
                     min_mutation_std,
                 ),
             )
+            if field_name == "shape":
+                self._repair_node_mesh(owner, value)
             self._repair_node_size_if_needed(owner, field_name)
             return field_name
 

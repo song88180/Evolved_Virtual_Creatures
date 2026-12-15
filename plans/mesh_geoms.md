@@ -1,6 +1,6 @@
 # Plan: evolvable mesh body parts
 
-Branch: `mesh-geoms`. Status: draft for discussion, no code yet.
+Branch: `mesh-geoms`. Status: implemented (steps 1-5); see "As built" at the end.
 
 ## Decisions so far
 
@@ -135,3 +135,27 @@ Branch: `mesh-geoms`. Status: draft for discussion, no code yet.
 ## Open questions
 
 None at the moment.
+
+## As built (differences from the draft above)
+
+- Radial vertices sit at fraction `radii[i]` of the way from the center to the
+  size box along each direction (not on a unit sphere), so all radii 1 is a
+  polyhedron touching the box and `size` stays a strict bounding box.
+- Mesh constants and gene dataclasses (`RadialMeshGene`, `HullMeshGene`,
+  `SuperquadricGene`, `mesh_gene_for_primitive`) are in `genes.py`; the numpy
+  geometry is in `evc3d/mesh.py` and imported lazily, so genotype code without
+  meshes still never loads numpy (an existing test requires this).
+- `--mesh-shape` is a mutation option (also on `evc3d mutate`), not a task
+  config field; it is saved in `config.json` and the run header.
+- Projection aims at the geom center, then at the vertex centroid (a hull that
+  misses the center), then keeps the box point.
+- Mirrored copies flip local z of the mesh and of the child attachment point,
+  so an asymmetric mesh gets an exact mirror-image partner.
+- Mesh volume is the hull volume read back from MuJoCo's compiled hull
+  (`simulation.mesh_hull_volume`); it equals mass / density.
+- Each mesh part contributes `MESH_MUTATION_PATHS` (3) entries to the mutation
+  pool; a seed with mesh parts evolves them even without `--mesh-shape`.
+- The browser viewer (`docs/simulator`) draws mesh geoms too (bridge reads mesh
+  arrays only when the model has meshes).
+- Seeds: `examples/mesh_radial.json`, `mesh_hull.json`, `mesh_superquadric.json`.
+

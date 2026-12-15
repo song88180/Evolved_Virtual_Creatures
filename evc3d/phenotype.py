@@ -4,6 +4,8 @@ import math
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import xml.etree.ElementTree as ET
 
+import numpy as np
+
 from .brain_compile import BrainInstance, compile_brain
 from .constants import FACE_NORMALS
 from .evolution_tasks.shared import TaskDefinition
@@ -18,12 +20,14 @@ from .genes import (
     ATTACHMENT_FACES,
     EYE_PART,
     EYE_SHAPE,
+    MESH_SHAPES,
     SYMMETRY_PLANES,
     ConnectionGene,
     NodeGene,
     euler_degrees_to_matrix,
 )
 from .light import LIGHT_SOURCE_SITE
+from .mesh import body_mesh, mesh_xml_arrays, project_to_surface
 from .genotype import Genotype
 from .graph_analysis import (
     GenotypeGraphAnalyzer,
@@ -36,6 +40,8 @@ PLANE_REFLECTIONS = {
     "yz": (-1.0, 1.0, 1.0),
 }
 IDENTITY_REFLECTION = (1.0, 1.0, 1.0)
+# A mesh body part's mesh in its body frame: (vertices, faces) arrays.
+BodyMesh = Tuple[np.ndarray, np.ndarray]
 DEFAULT_ARTICULATED_ROOT_AXIS = (0.0, 1.0, 0.0)
 BODY_RGBA = "0.933333 0.603922 0.301961 1"
 EYE_RGBA = "0.1 0.1 0.12 1"
@@ -91,6 +97,10 @@ class PhenotypeBuilder:
         self.eyes: List[EyeSpec] = []
         # MuJoCo name of the creature's root body; set by build().
         self.root_body_name: Optional[str] = None
+        # MJCF <mesh> assets for mesh body parts: (name, shape, vertices,
+        # faces). build() writes them, also for companions' creatures.
+        self.mesh_assets: List[Tuple[str, str, object, object]] = []
+        self.asset_xml: Optional[ET.Element] = None
 
     def new_body_name(self, node_name: str) -> str:
         self.body_counter += 1
@@ -129,6 +139,8 @@ class PhenotypeBuilder:
             companion.add_creature(worldbody, self.actuator_xml)
         if arena is not None:
             arena(worldbody)
+        for builder in (self, *companions):
+            self.add_mesh_assets(builder.mesh_assets)
 
         ET.indent(self.mujoco_xml, space="  ")
         return ET.tostring(self.mujoco_xml, encoding="unicode")
@@ -146,6 +158,7 @@ class PhenotypeBuilder:
         self.brain_spec = None
         self._brain_stack = []
         self.eyes = []
+        self.mesh_assets = []
 
         root_node = self.genotype.nodes[self.genotype.root]
         root_body = self.create_body(
@@ -168,6 +181,7 @@ class PhenotypeBuilder:
             geom_center=(0.0, 0.0, 0.0),
             reflection=IDENTITY_REFLECTION,
             logical_path=(),
+            mesh=_node_mesh(root_node, root_node.size, (0.0, 0.0, 0.0), False),
         )
 
         if self.genotype.control_mode == "graph":
@@ -201,6 +215,7 @@ class PhenotypeBuilder:
             raise RuntimeError("mujoco_xml must be initialized before adding assets")
 
         asset = ET.SubElement(self.mujoco_xml, "asset")
+        self.asset_xml = asset
         texture = ET.SubElement(asset, "texture")
         texture.set("name", "floor_checker")
         texture.set("type", "2d")
@@ -216,6 +231,22 @@ class PhenotypeBuilder:
         material.set("texrepeat", "10 10")
         material.set("reflectance", "0")
 
+    def add_mesh_assets(self, mesh_assets) -> None:
+        """Write mesh body parts' ``<mesh>`` assets (see ``add_geom``).
+
+        Mass and inertia come from the convex hull, which is also what MuJoCo
+        collides, so a non-convex visual mesh does not change the physics.
+        """
+        if self.asset_xml is None:
+            raise RuntimeError("add_assets must run before add_mesh_assets")
+        for name, shape, vertices, faces in mesh_assets:
+            vertices, faces = mesh_xml_arrays(shape, vertices, faces)
+            mesh = ET.SubElement(self.asset_xml, "mesh")
+            mesh.set("name", name)
+            mesh.set("vertex", " ".join(f"{value:.6g}" for value in vertices.ravel()))
+            if faces is not None:
+                mesh.set("face", " ".join(str(int(index)) for index in faces.ravel()))
+            mesh.set("inertia", "convex")
 
     def add_defaults(self):
         if self.mujoco_xml is None:
@@ -309,6 +340,7 @@ class PhenotypeBuilder:
         geom_center: tuple[float, float, float],
         reflection: Tuple[float, float, float],
         logical_path: Tuple[int, ...],
+        mesh: Optional[BodyMesh] = None,
     ):
         """
         Add one phenotype body part from one genotype node.
@@ -331,7 +363,7 @@ class PhenotypeBuilder:
             node_depth,
             logical_path,
         )
-        self.add_geom(parent_xml, node, effective_size, geom_center)
+        self.add_geom(parent_xml, node, effective_size, geom_center, mesh)
 
         next_depths = self.next_depths(current_depths, node.name, node_depth)
         self._brain_stack.append(len(self.brain_instances) - 1)
@@ -344,6 +376,7 @@ class PhenotypeBuilder:
             geom_center,
             reflection,
             logical_path,
+            mesh,
         )
         self._brain_stack.pop()
 
@@ -562,11 +595,18 @@ class PhenotypeBuilder:
         node: NodeGene,
         size: Sequence[float],
         geom_center: tuple[float, float, float],
+        mesh: Optional[BodyMesh] = None,
     ):
         geom = ET.SubElement(parent_xml, "geom")
         geom.set("name", f"{parent_xml.get('name')}_geom")
         geom.set("type", node.shape)
-        if node.shape in {"capsule", "cylinder"}:
+        if node.shape in MESH_SHAPES:
+            # The vertices are already in the body frame, scaled and centered.
+            mesh_name = f"{parent_xml.get('name')}_mesh"
+            self.mesh_assets.append((mesh_name, node.shape, *mesh))
+            geom.set("type", "mesh")
+            geom.set("mesh", mesh_name)
+        elif node.shape in {"capsule", "cylinder"}:
             radius = min(float(size[1]), float(size[2]))
             geom.set("size", str(radius))
             geom.set(
@@ -612,6 +652,7 @@ class PhenotypeBuilder:
         geom_center: tuple[float, float, float],
         reflection: Tuple[float, float, float],
         logical_path: Tuple[int, ...],
+        mesh: Optional[BodyMesh] = None,
     ):
         for connection_index, connection_name in enumerate(node.child_connections):
             conn = self.genotype.connections[connection_name]
@@ -652,14 +693,29 @@ class PhenotypeBuilder:
                     geom_center,
                     local_reflection,
                 )
+                if mesh is not None:
+                    # Attach on the mesh surface, not on its size box.
+                    child_body_pos = project_to_surface(*mesh, child_body_pos, geom_center)
                 child_rotation = _reflect_rotation_matrix(
                     base_rotation,
                     local_reflection,
                 )
-                child_geom_center = _child_geom_center_for_attachment(
-                    child_size,
-                    conn.child_surface_uv,
+                child_mirrored = (
+                    child_reflection[0] * child_reflection[1] * child_reflection[2] < 0
                 )
+                if child_node.shape in MESH_SHAPES:
+                    child_geom_center, child_mesh = _attached_child_mesh(
+                        child_node,
+                        child_size,
+                        conn.child_surface_uv,
+                        child_mirrored,
+                    )
+                else:
+                    child_mesh = None
+                    child_geom_center = _child_geom_center_for_attachment(
+                        child_size,
+                        conn.child_surface_uv,
+                    )
                 child_axis = (
                     _reflect_vector(conn.axis, local_reflection)
                     if child_node.joint_type == "slide"
@@ -692,6 +748,7 @@ class PhenotypeBuilder:
                     geom_center=child_geom_center,
                     reflection=child_reflection,
                     logical_path=child_logical_path,
+                    mesh=child_mesh,
                 )
 
     def is_terminal_node(
@@ -794,6 +851,43 @@ def _child_geom_center_for_attachment(
         -float(child_surface_uv[0]) * float(child_size[1]),
         -float(child_surface_uv[1]) * float(child_size[2]),
     )
+
+
+def _node_mesh(
+    node: NodeGene,
+    size: Sequence[float],
+    center: Sequence[float],
+    mirrored: bool,
+) -> Optional[BodyMesh]:
+    if node.shape not in MESH_SHAPES:
+        return None
+    return body_mesh(node.shape, node.mesh, size, center, mirrored)
+
+
+def _attached_child_mesh(
+    child_node: NodeGene,
+    child_size: Sequence[float],
+    child_surface_uv: Sequence[float],
+    mirrored: bool,
+) -> Tuple[Tuple[float, float, float], BodyMesh]:
+    """Place a mesh child so its surface, not its size box, meets the joint.
+
+    The attachment point is the size box's -x face point at
+    ``child_surface_uv``, moved onto the mesh toward the mesh's center; the
+    mesh is then shifted so that point lands on the body origin. A mirrored
+    copy uses the mirrored mesh and mirrored point, so it is the exact mirror
+    image of the original copy.
+    """
+    vertices, faces = _node_mesh(child_node, child_size, (0.0, 0.0, 0.0), mirrored)
+    z_sign = -1.0 if mirrored else 1.0
+    box_point = (
+        -float(child_size[0]),
+        float(child_surface_uv[0]) * float(child_size[1]),
+        z_sign * float(child_surface_uv[1]) * float(child_size[2]),
+    )
+    surface_point = project_to_surface(vertices, faces, box_point, (0.0, 0.0, 0.0))
+    center = tuple(-value for value in surface_point)
+    return center, (vertices + center, faces)
 
 
 def _reflect_rotation_matrix(

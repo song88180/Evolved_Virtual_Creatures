@@ -119,6 +119,12 @@ class ValueMutationMixin(MutationSettings):
             )
 
         owner, field_name, index = self._resolve_parameter_path(parameter_path)
+        if field_name == "mesh":
+            # The index is only a ticket: a mesh part has several pool entries.
+            return (
+                f"{self._describe_parameter_target(parameter_path)}.mesh: "
+                + self._mutate_node_mesh(owner, random_source)
+            )
         if (
             isinstance(owner, NodeGene)
             and owner.part == EYE_PART
@@ -156,6 +162,8 @@ class ValueMutationMixin(MutationSettings):
             if field_name == "part" and not self._can_change_part(owner.name):
                 return f"{target}.part: unchanged; only a leaf that is not the root can become an eye"
             setattr(owner, field_name, mutated_value)
+            if field_name == "shape":
+                self._repair_node_mesh(owner, value)
             if field_name == "part":
                 return f"{target}.part: {value!r} -> {mutated_value!r}" + (
                     self._apply_part_type(owner, random_source)
@@ -348,6 +356,7 @@ class ValueMutationMixin(MutationSettings):
         """
         if node.part == EYE_PART:
             node.shape = EYE_SHAPE
+            node.mesh = None
             node.size = self._eye_size(node.size)
             if node.joint_type != "fixed":
                 node.joint_type = "fixed"
@@ -429,9 +438,7 @@ class ValueMutationMixin(MutationSettings):
             return EYE_PART if value == BODY_PART else BODY_PART
 
         if mutation_kind == "body_shape":
-            return random_source.choice(
-                [shape for shape in BODY_SHAPES if shape != value]
-            )
+            return random_source.choice(list(self._body_shapes_for_mutation(value)))
 
         if mutation_kind == "attachment_face":
             return random_source.choice(

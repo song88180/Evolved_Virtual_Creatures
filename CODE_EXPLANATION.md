@@ -27,6 +27,7 @@ The code is split by responsibility:
 - `evc3d/mutation/`: in-place mutation operators, split by subsystem (choosing targets, field values, neural weights, graph brain, topology, gene bookkeeping) and combined into the `GenotypeMutationMixin` that `Genotype` inherits.
 - `evc3d/controller_spec.py`: controller sizes, the `ActuatorController` record, neural-weight helpers, and the compiled `BrainSpec`, with no MuJoCo dependency, so genotype code can run without the simulator.
 - `evc3d/brain_functions.py`, `evc3d/brain_genes.py`, `evc3d/brain_compile.py`: the graph brain's 23 neuron functions, its genes (neurons, effectors, source strings), and the compiler that flattens a genotype's nested brain into a `BrainSpec`.
+- `evc3d/mesh.py`: mesh body-part geometry (numpy only, no MuJoCo): the three mesh kinds' vertices and faces, surface projection for attachments, and primitive-to-mesh conversion (see "Mesh Body Parts").
 - `evc3d/light.py`: light sensing math, with no MuJoCo dependency: the three signals an eye part reads from the task's light source.
 - `evc3d/control.py`: applies sine, neural, or graph controllers to a running MuJoCo simulation each step (`BrainRuntime` runs the graph brain; `EyeReader` feeds eyes to neural networks).
 - `evc3d/match.py`: one head-to-head match for contest tasks: two creatures and a cube in one MuJoCo model, placed, settled, run and measured (see "The Cube Contest").
@@ -78,7 +79,8 @@ A `NodeGene` describes one reusable body-part type. It includes:
 
 - `name`: a symbolic name such as `"body"`, `"segment"`, or `"limb"`.
 - `size`: local bounding half extents for this body part.
-- `shape`: body geometry shape: `"box"`, `"ellipsoid"`, `"capsule"`, or `"cylinder"`. Capsules and cylinders use local X as the main axis and normalize Y/Z to the same circular radius.
+- `shape`: body geometry shape: `"box"`, `"ellipsoid"`, `"capsule"`, or `"cylinder"`. Capsules and cylinders use local X as the main axis and normalize Y/Z to the same circular radius. A part may also be a mesh: `"radial_mesh"`, `"hull_mesh"`, or `"superquadric"` (see "Mesh Body Parts").
+- `mesh`: mesh shapes only: the mesh gene (`RadialMeshGene`, `HullMeshGene`, or `SuperquadricGene`).
 - `joint_type`: `"free"` for the root body, or `"hinge"`, `"slide"`, or `"ball"` for articulated parts.
 - `recursive_limit`: how many times this node type can appear along one recursive path.
 - `child_connections`: ordered names resolved through `Genotype.connections`.
@@ -394,6 +396,22 @@ Both controller families can use eyes, with no genotype flag to switch on:
 
 - **Graph brains** read the source items `light`, `lightaz` and `lightel`. They resolve only on eye parts (elsewhere they read 0), and any part can read an eye through the `child:` and `node:` scopes. Mutation offers every eye's signals to every part, and when the creature has eyes a re-pointed input picks an eye signal with probability `BRAIN_EYE_SOURCE_PROBABILITY` (0.3), since uniform choice among dozens of candidates rarely wires an eye to anything.
 - **Neural networks** add `neural_eye_w1 @ eye_signals` to every joint network's hidden layer. Each joint reads the eyes nearest-first (by distance from its body in the episode's starting pose), so mirrored limbs read their own side's eye first: with mirrored eyes, a symmetric network then gives mirror-image commands for a light off to one side, which is what steering needs. Missing columns read as zero and extra ones are ignored, so a new eye changes nothing until mutation grows weights for it; mutation covers up to `MAX_NEURAL_EYES` (8) eyes.
+
+## Mesh Body Parts
+
+Besides the four MuJoCo primitives, a body part may be a mesh whose shape evolves. Each mesh kind is its own `shape`, with a matching mesh gene in `NodeGene.mesh`:
+
+- `radial_mesh` (`RadialMeshGene.radii`): a fixed 42-vertex icosphere. Vertex i sits on the ray from the center through direction i, at fraction `radii[i]` (0.2 to 1) of the way to the size box, so all radii 1 is a polyhedron touching the box and every shape is star-shaped around the center.
+- `hull_mesh` (`HullMeshGene.points`): the convex hull of 4 to 32 points in the unit cube; the points must span a solid.
+- `superquadric` (`SuperquadricGene`): a superquadric with its polar axis along local X (the axis a child grows along), with two roundness `exponents`, a `taper` of Y and Z along X, a `bend` and a `twist`, stretched to fill the cube.
+
+The mesh gene only describes the shape inside the unit cube `[-1, 1]^3`; the part's `size` gene stretches it to its half extents, as for a box. So size mutation, connection `scale`, the volume limits and attachment faces keep their meaning, and a shape mutation and a size mutation never interfere.
+
+`PhenotypeBuilder` writes one `<mesh>` asset per generated mesh body (vertices already in the body frame) with `inertia="convex"`: MuJoCo collides a mesh as its convex hull, so mass comes from the hull too, and `evaluation` measures a mesh part's volume as the hull volume (`simulation.mesh_hull_volume`). A radial mesh may look non-convex; its dents show but do not change the physics. Hull meshes are written without faces, so MuJoCo draws their exact hull.
+
+Children attach on the mesh surface: the usual size-box face point (`parent_face`, `surface_uv`) moves along the line to the geom center until it meets the mesh (`mesh.project_to_surface`), and a mesh child is shifted so that its own surface, not its box face, meets the joint. A mirrored copy uses the mirror image of the mesh (local Z flipped, like a mirrored body frame), so an asymmetric mesh gets a mirror-image partner.
+
+Evolution reaches at most one mesh kind per run: `evc3d evolve --mesh-shape radial_mesh` (or `hull_mesh`, `superquadric`; also on `evc3d mutate`) lets shape mutations and fresh parts use that kind besides the simple shapes. A part turned mesh starts as a mesh that looks like its old shape (`genes.mesh_gene_for_primitive`); a mesh turned simple shape drops its mesh gene; parts never change from one mesh kind to another. Each mesh part adds `MESH_MUTATION_PATHS` (3) entries to the mutation pool, each applying one random operator (`mutation/mesh.py`): radial meshes nudge one radius, raise a smooth bulge or dent, smooth, or jitter; hull meshes move, add or remove a point; superquadrics perturb one exponent, taper, bend or twist. Without `--mesh-shape`, genotypes without meshes get no extra random draws, so earlier seeded runs reproduce exactly; a seed that already has mesh parts keeps evolving their mesh genes either way. `examples/mesh_radial.json`, `examples/mesh_hull.json` and `examples/mesh_superquadric.json` are the example creature with every part a mesh.
 
 ## Jumping
 

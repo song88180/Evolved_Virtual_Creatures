@@ -22,6 +22,7 @@ from ..evolution_tasks.config import (
 )
 from ..evolution_tasks.shared import TaskDefinition
 from ..genotype import Genotype
+from ..genes import MESH_SHAPES
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -465,6 +466,18 @@ def add_mutation_arguments(parser: argparse.ArgumentParser) -> None:
             "swimming_target; off for evc3d mutate)"
         ),
     )
+    group.add_argument(
+        "--mesh-shape",
+        choices=MESH_SHAPES,
+        default=None,
+        help=(
+            "Let shape mutations and fresh body parts use this mesh shape "
+            "besides box, ellipsoid, capsule and cylinder. radial_mesh: a "
+            "42-vertex sphere with one evolvable radius per vertex; hull_mesh: "
+            "the convex hull of up to 32 evolvable points; superquadric: "
+            "evolvable roundness, taper, bend and twist. (default: none)"
+        ),
+    )
 
 
 def validate_mutation_arguments(args: argparse.Namespace) -> None:
@@ -491,6 +504,7 @@ def mutation_options(args: argparse.Namespace) -> dict:
         "allow_root_mutation": not args.disallow_root_mutation,
         "topology_mutation_rate_min": args.topology_mutation_rate_min,
         "allow_eye_mutation": resolve_eye_evolution(args),
+        "mesh_shape": getattr(args, "mesh_shape", None),
     }
 
 
