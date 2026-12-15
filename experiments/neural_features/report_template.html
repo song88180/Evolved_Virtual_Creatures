@@ -1,0 +1,180 @@
+<title>Neural Network Feature Ablation</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one reading column; findings first, then evidence, then method. Lab-notebook feel: graph paper ground, mono for numbers. */
+:root{
+  --bg:#f6f7f5; --panel:#ffffff; --fg:#1b2420; --muted:#5d6a63; --line:#dfe4e0; --grid:#e8ece9;
+  --neural:#8b97a6; --neural-fast:#2a6fdb; --neural-random:#6a8fb0; --graph:#d9701a; --a-inputs:#8e44ad; --b-state:#1f9d6b; --ab:#c0392b; --a-contact:#b8860b; --abc:#139aa8; --a-inputs-random:#b583d1;
+  --font-body:"IBM Plex Sans",system-ui,sans-serif; --font-head:"IBM Plex Sans",system-ui,sans-serif; --font-mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121715; --panel:#1a211e; --fg:#e6ece8; --muted:#9aa8a0; --line:#2b3531; --grid:#242d29;
+  --neural:#8c99a8; --neural-fast:#6ea2ff; --neural-random:#8fb2d3; --graph:#f08a3a; --a-inputs:#c08bdd; --b-state:#45c795; --ab:#ef6b5b; --a-contact:#e0b341; --abc:#47c5d1; --a-inputs-random:#d6a9ec; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121715; --panel:#1a211e; --fg:#e6ece8; --muted:#9aa8a0; --line:#2b3531; --grid:#242d29;
+  --neural:#8c99a8; --neural-fast:#6ea2ff; --neural-random:#8fb2d3; --graph:#f08a3a; --a-inputs:#c08bdd; --b-state:#45c795; --ab:#ef6b5b; --a-contact:#e0b341; --abc:#47c5d1; --a-inputs-random:#d6a9ec; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:16px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:40px}
+h1{font-family:var(--font-head);font-size:clamp(28px,5vw,40px);line-height:1.1;margin:0 0 8px;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:22px;margin:0 0 10px;text-wrap:balance}
+h3{font-size:15px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:18px;color:var(--fg);max-width:62ch}
+.sub{color:var(--muted);font-size:14px;margin:0}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.fact{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 16px;min-width:0}
+.fact b{display:block;font-family:var(--font-mono);font-size:26px;font-weight:600}
+.fact span{color:var(--muted);font-size:13px}
+.figure{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;min-width:0}
+.figure svg{display:block;width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:560px}
+th,td{padding:8px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+td{font-family:var(--font-mono)}
+td:first-child{font-family:var(--font-body)}
+tr:last-child td{border-bottom:0}
+.win{font-weight:700}
+ul{margin:0 0 12px;padding-left:20px;max-width:68ch} li{margin-bottom:6px}
+code{font-family:var(--font-mono);font-size:.9em;background:var(--grid);padding:1px 5px;border-radius:3px}
+.tip{position:fixed;pointer-events:none;background:var(--fg);color:var(--bg);font-size:12px;padding:4px 8px;border-radius:4px;opacity:0;transition:opacity .1s;z-index:20;font-family:var(--font-mono)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap">
+<main>
+  <header>
+    <p class="sub">Evolved Virtual Creatures · neural feature ablation · __DATE__</p>
+    <h1>Did richer neural inputs and memory help?</h1>
+    <p class="lede">__LEDE__</p>
+  </header>
+  <section class="verdict" id="verdict"></section>
+  <section>
+    <h2>Fitness over generations</h2>
+    <p>Best fitness found so far, median over seeds with the interquartile range shaded. Every run starts from the same body with a controller that does nothing (except the two random-weight arms).</p>
+    <div class="figure"><div class="legend" id="legend"></div><div id="curves"></div></div>
+  </section>
+  <section>
+    <h2>Final fitness per run</h2>
+    <p>Each dot is one run after 100 generations, scored with the finer verification physics. Bars show the median. Labels are shortened; the table below has full names.</p>
+    <div class="figure"><div id="finals"></div></div>
+  </section>
+  <section>
+    <h2>Numbers behind the charts</h2>
+    <div class="tablewrap"><table id="table"></table></div>
+    <p class="sub" style="margin-top:8px">p is a two-sided permutation test on rank sums (100,000 shuffles). P(A&gt;B) is the chance a random run of A beats a random run of B, ties counted half.</p>
+  </section>
+  <section>
+    <h2>Reading the result</h2>
+    __FINDINGS__
+  </section>
+  <section>
+    <h2>What was tested</h2>
+    <ul>
+      <li>Baseline: the existing neural network (16 hidden units, 13 inputs per hinge joint) with the 8 rad/s oscillator. Its runs and the graph runs are reused from the earlier controller comparison, which used the same seed body, settings and seeds 0–9.</li>
+      <li><b>A</b> adds cos of the oscillator, squashed velocities, root up and velocities in the root's own frame, and the parent joint's angle. <b>B</b> adds the previous outputs and previous hidden activations. <b>A+floor contact</b> adds a floor-contact input to A. <b>ABC</b> is A and B plus output smoothing, with 8 hidden units.</li>
+      <li>Settings as before: population 60, 100 generations, 3 elites, tournament 4, 1–5 mutations per child, top 3 verified with finer physics, 10 seeds per cell.</li>
+      <li>Fixed-body cell: a 7-body chain with thick limbs that passes verification, with topology and root mutation switched off, so only the controller can change.</li>
+      <li>Diagnostic added after the first results: the same fixed-body cell, with Gaussian-random starting weights for baseline and for A.</li>
+    </ul>
+    <h3>Limits</h3>
+    __LIMITS__
+  </section>
+  <p class="sub">Raw data: <code>experiments/mode_comparison/results/runs.csv</code> and <code>summary.json</code>. Run directories: <code>runs/mode_comparison/</code>. Reproduce with <code>experiments/mode_comparison/</code>.</p>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const DATA = /*DATA*/;
+const ARM = {neural:["neural, osc 1 (old baseline)","--neural"],neural_fast:["neural, osc 8 (baseline)","--neural-fast"],A_inputs:["A: cos, norm, local, parent angle","--a-inputs"],B_state:["B: previous output + recurrent","--b-state"],AB:["A + B","--ab"],A_contact:["A + floor contact","--a-contact"],ABC:["A + B + smooth, 8 hidden","--abc"],neural_random:["neural, random start weights","--neural-random"],A_inputs_random:["A, random start weights","--a-inputs-random"],graph:["graph","--graph"]};
+const CELLS = [["main/walking_x","Walking, body evolves"],["main/swimming_x","Swimming, body evolves"],["fixedbody/walking_x","Walking, body fixed"]];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const NS = "http://www.w3.org/2000/svg";
+const tip = document.getElementById("tip");
+function el(tag, attrs, parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+function armsIn(key){return Object.keys(ARM).filter(a=>a!=="neural"&&DATA.curves[key] && DATA.curves[key][a])}
+function fmt(v,d=2){return v==null?"–":(+v).toFixed(d)}
+function niceMax(v){const p=Math.pow(10,Math.floor(Math.log10(v)));const m=v/p;return (m<=1?1:m<=2?2:m<=5?5:10)*p}
+
+function curves(){
+  const root=document.getElementById("curves"); root.innerHTML="";
+  const leg=document.getElementById("legend"); leg.innerHTML="";
+  Object.keys(ARM).filter(a=>a!=="neural").forEach(a=>{const s=document.createElement("span");s.innerHTML=`<i style="background:var(${ARM[a][1]})"></i>${ARM[a][0]}`;leg.appendChild(s)});
+  const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px";root.appendChild(grid);
+  CELLS.forEach(([key,title])=>{
+    if(!DATA.curves[key])return;
+    const W=420,H=280,m={l:44,r:12,t:26,b:34},iw=W-m.l-m.r,ih=H-m.t-m.b;
+    let ymax=0;armsIn(key).forEach(a=>DATA.curves[key][a].q3.forEach(v=>ymax=Math.max(ymax,v)));ymax=niceMax(Math.max(ymax,.05));
+    const box=document.createElement("div");grid.appendChild(box);
+    const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img","aria-label":title},box);
+    el("text",{x:m.l,y:14,fill:css("--fg"),"font-size":13,"font-weight":600},svg).textContent=title;
+    const X=i=>m.l+iw*i/99, Y=v=>m.t+ih*(1-Math.max(v,0)/ymax);
+    for(let k=0;k<=4;k++){const v=ymax*k/4,y=Y(v);
+      el("line",{x1:m.l,x2:W-m.r,y1:y,y2:y,stroke:css("--grid")},svg);
+      el("text",{x:m.l-6,y:y+4,"text-anchor":"end","font-size":10,fill:css("--muted")},svg).textContent=fmt(v,ymax<1?2:1)}
+    [0,25,50,75,99].forEach(g=>{el("text",{x:X(g),y:H-14,"text-anchor":"middle","font-size":10,fill:css("--muted")},svg).textContent=g});
+    el("text",{x:m.l+iw/2,y:H-2,"text-anchor":"middle","font-size":10,fill:css("--muted")},svg).textContent="generation";
+    armsIn(key).forEach(a=>{const c=DATA.curves[key][a],col=css(ARM[a][1]);
+      const up=c.q3.map((v,i)=>`${X(i)},${Y(v)}`),dn=c.q1.map((v,i)=>`${X(i)},${Y(v)}`).reverse();
+      el("polygon",{points:up.concat(dn).join(" "),fill:col,"fill-opacity":.15},svg);
+      el("polyline",{points:c.median.map((v,i)=>`${X(i)},${Y(v)}`).join(" "),fill:"none",stroke:col,"stroke-width":(a==="neural_fast"||a==="graph")?2.8:1.6,"stroke-linejoin":"round"},svg);
+      const last=c.median.length-1;el("circle",{cx:X(last),cy:Y(c.median[last]),r:3,fill:col},svg)});
+  });
+}
+function finals(){
+  const root=document.getElementById("finals");root.innerHTML="";
+  const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px";root.appendChild(grid);
+  CELLS.forEach(([key,title])=>{
+    if(!DATA.finals[key])return;
+    const arms=Object.keys(ARM).filter(a=>a!=="neural"&&DATA.finals[key][a]);
+    const W=420,H=280,m={l:44,r:12,t:26,b:46},iw=W-m.l-m.r,ih=H-m.t-m.b;
+    let ymax=0,ymin=0;arms.forEach(a=>DATA.finals[key][a].forEach(v=>{ymax=Math.max(ymax,v);ymin=Math.min(ymin,v)}));ymax=niceMax(Math.max(ymax,.05));
+    const box=document.createElement("div");grid.appendChild(box);
+    const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img","aria-label":title},box);
+    el("text",{x:m.l,y:14,fill:css("--fg"),"font-size":13,"font-weight":600},svg).textContent=title;
+    const Y=v=>m.t+ih*(1-(v-ymin)/(ymax-ymin));
+    for(let k=0;k<=4;k++){const v=ymin+(ymax-ymin)*k/4,y=Y(v);
+      el("line",{x1:m.l,x2:W-m.r,y1:y,y2:y,stroke:css("--grid")},svg);
+      el("text",{x:m.l-6,y:y+4,"text-anchor":"end","font-size":10,fill:css("--muted")},svg).textContent=fmt(v,ymax<1?2:1)}
+    const band=iw/arms.length;
+    arms.forEach((a,i)=>{const cx=m.l+band*(i+.5),col=css(ARM[a][1]),vals=DATA.finals[key][a].slice().sort((x,y)=>x-y);
+      const med=DATA.cells[key][a].median;
+      el("line",{x1:cx-band*.32,x2:cx+band*.32,y1:Y(med),y2:Y(med),stroke:col,"stroke-width":3},svg);
+      vals.forEach((v,j)=>{const jx=cx+((j*37)%11-5)*band*.045;
+        const c=el("circle",{cx:jx,cy:Y(v),r:4,fill:col,"fill-opacity":.55,stroke:col},svg);
+        c.addEventListener("mousemove",ev=>{tip.style.opacity=1;tip.textContent=`${ARM[a][0]}: ${fmt(v,3)}`;tip.style.left=ev.clientX+12+"px";tip.style.top=ev.clientY+12+"px"});
+        c.addEventListener("mouseleave",()=>tip.style.opacity=0)});
+      const words=[a.replace("_"," ")];words.slice(0,1).forEach((w,k)=>{el("text",{x:cx,y:H-m.b+14+k*11,"text-anchor":"middle","font-size":9.5,fill:css("--muted")},svg).textContent=w});
+    });
+  });
+}
+function table(){
+  const t=document.getElementById("table");let h="<thead><tr><th>Cell / controller</th><th>runs</th><th>median</th><th>IQR</th><th>best</th><th>params per hinge</th><th>median bodies</th><th>reached 0.5</th></tr></thead><tbody>";
+  CELLS.forEach(([key,title])=>{
+    if(!DATA.cells[key])return;
+    const meds=Object.keys(DATA.cells[key]).map(a=>DATA.cells[key][a].median),top=Math.max(...meds);
+    h+=`<tr><td colspan="8" style="background:var(--grid);font-weight:600;font-family:var(--font-body)">${title}</td></tr>`;
+    Object.keys(ARM).filter(a=>DATA.cells[key][a]).forEach(a=>{const c=DATA.cells[key][a],sp=DATA.speed[key+"/"+a];
+      h+=`<tr><td>${ARM[a][0]}</td><td>${c.n}</td><td class="${c.median===top?"win":""}">${fmt(c.median,3)}</td><td>${fmt(c.q1,2)} – ${fmt(c.q3,2)}</td><td>${fmt(c.max,2)}</td><td>${DATA.params[a]==null?"–":DATA.params[a]}</td><td>${c.bodies_median}</td><td>${sp?sp.reached+"/"+sp.n+(sp.median_gen!=null?" (gen "+sp.median_gen+")":""):"–"}</td></tr>`})});
+  h+="</tbody>";
+  h+="<thead><tr><th>Comparison</th><th colspan='2'>p</th><th colspan='5'>P(A&gt;B)</th></tr></thead><tbody>";
+  Object.keys(DATA.tests).forEach(k=>{const r=DATA.tests[k];h+=`<tr><td>${k}</td><td colspan="2">${r.p<0.001?"&lt;0.001":fmt(r.p,3)}</td><td colspan="5">${fmt(r.p_superiority,2)}</td></tr>`});
+  t.innerHTML=h+"</tbody>";
+}
+function verdict(){
+  const v=document.getElementById("verdict");
+  const NEWARMS=["A_inputs","B_state","AB","A_contact","ABC"];
+  v.innerHTML=CELLS.filter(([k])=>DATA.cells[k]).map(([k,t])=>{
+    const c=DATA.cells[k],base=c.neural_fast?c.neural_fast.median:null;
+    const best=NEWARMS.filter(a=>c[a]).sort((x,y)=>c[y].median-c[x].median)[0];
+    const g=c.graph?c.graph.median:null;
+    return `<div class="fact"><span>${t}</span><b>${fmt(base,2)} / ${best?fmt(c[best].median,2):"–"} / ${fmt(g,2)}</b><span>baseline / best new neural arm${best?" ("+best+")":""} / graph</span></div>`}).join("");
+}
+function draw(){verdict();curves();finals();table()}
+draw();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+</script>

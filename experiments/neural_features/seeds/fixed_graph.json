@@ -1,0 +1,204 @@
+{
+  "root": "body",
+  "global_control_freq": 1.0,
+  "control_mode": "graph",
+  "neural_features": [],
+  "neural_hidden_size": 16,
+  "global_neurons": [],
+  "nodes": {
+    "body": {
+      "size": [
+        0.25,
+        0.15,
+        0.1
+      ],
+      "joint_type": "free",
+      "recursive_limit": 1,
+      "child_connections": [
+        "body_to_segment"
+      ],
+      "orientation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "shape": "box",
+      "brain": {
+        "neurons": [],
+        "effectors": []
+      }
+    },
+    "segment": {
+      "size": [
+        0.18,
+        0.08,
+        0.08
+      ],
+      "joint_type": "hinge",
+      "recursive_limit": 2,
+      "child_connections": [
+        "segment_recursive",
+        "segment_to_limb"
+      ],
+      "orientation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "shape": "box",
+      "brain": {
+        "neurons": [],
+        "effectors": []
+      }
+    },
+    "limb": {
+      "size": [
+        0.06,
+        0.08,
+        0.05
+      ],
+      "joint_type": "hinge",
+      "recursive_limit": 1,
+      "child_connections": [],
+      "orientation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "shape": "box",
+      "brain": {
+        "neurons": [],
+        "effectors": []
+      }
+    }
+  },
+  "connections": {
+    "body_to_segment": {
+      "child": "segment",
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "parent_face": "-x",
+      "surface_uv": [
+        0.0,
+        0.0
+      ],
+      "child_surface_uv": [
+        0.0,
+        0.0
+      ],
+      "symmetry": [],
+      "scale": 1.0,
+      "terminal_only": false,
+      "motor_enabled": true,
+      "motor_gear": 100.0,
+      "ctrlrange": [
+        -1.0,
+        1.0
+      ],
+      "control_amp": 0.0,
+      "control_freq": 10,
+      "control_phase": 0.0,
+      "control_phase_depth_scale": 0.0,
+      "control_phase_order_scale": 0.0,
+      "neural_w1": [],
+      "neural_b1": [],
+      "neural_w2": [],
+      "neural_b2": [],
+      "neural_output_axes": [],
+      "orientation": [
+        0.0,
+        0.0,
+        180.0
+      ]
+    },
+    "segment_recursive": {
+      "child": "segment",
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "parent_face": "-x",
+      "surface_uv": [
+        0.0,
+        0.0
+      ],
+      "child_surface_uv": [
+        0.0,
+        0.0
+      ],
+      "symmetry": [],
+      "scale": 1.0,
+      "terminal_only": false,
+      "motor_enabled": true,
+      "motor_gear": 100.0,
+      "ctrlrange": [
+        -1.0,
+        1.0
+      ],
+      "control_amp": 0.0,
+      "control_freq": 10,
+      "control_phase": 0.0,
+      "control_phase_depth_scale": 0.0,
+      "control_phase_order_scale": 0.0,
+      "neural_w1": [],
+      "neural_b1": [],
+      "neural_w2": [],
+      "neural_b2": [],
+      "neural_output_axes": [],
+      "orientation": [
+        0.0,
+        0.0,
+        180.0
+      ]
+    },
+    "segment_to_limb": {
+      "child": "limb",
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "parent_face": "+y",
+      "surface_uv": [
+        0.0,
+        0.0
+      ],
+      "child_surface_uv": [
+        0.0,
+        0.0
+      ],
+      "symmetry": [
+        "xz"
+      ],
+      "scale": 1.0,
+      "terminal_only": false,
+      "motor_enabled": true,
+      "motor_gear": 100.0,
+      "ctrlrange": [
+        -1.0,
+        1.0
+      ],
+      "control_amp": 0.0,
+      "control_freq": 10,
+      "control_phase": 0.0,
+      "control_phase_depth_scale": 0.0,
+      "control_phase_order_scale": 0.0,
+      "neural_w1": [],
+      "neural_b1": [],
+      "neural_w2": [],
+      "neural_b2": [],
+      "neural_output_axes": [],
+      "orientation": [
+        0.0,
+        0.0,
+        90.0
+      ]
+    }
+  },
+  "archived_nodes": {},
+  "archived_connections": {}
+}
