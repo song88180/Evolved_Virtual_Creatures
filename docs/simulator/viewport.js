@@ -13,7 +13,7 @@ function shape([type, [x, y, z]]) {
   }
 }
 
-export function viewport(canvas, moveLight) {
+export function viewport(canvas) {
   const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -79,11 +79,13 @@ export function viewport(canvas, moveLight) {
   target.visible = false;
   scene.add(models, fill, sun, sun.target, rim, floor, grid, target);
 
-  const center = new T.Vector3(), previous = new T.Vector3();
+  const center = new T.Vector3(), followAnchor = new T.Vector3();
   const rotation = new T.Matrix4();
-  let follow = true, swim = false, radius = 1;
+  let follow = true, walking = false, radius = 1;
+  let roots, drag, pending;
 
   function home() {
+    followAnchor.copy(center);
     const bounds = new T.Box3().setFromObject(models, true);
     if (target.visible) bounds.expandByPoint(target.position);
     const size = bounds.getSize(new T.Vector3());
@@ -98,14 +100,21 @@ export function viewport(canvas, moveLight) {
     orbit.update();
   }
 
-  function update(frame) {
+  function update(frame, moved = false) {
+    roots = frame.roots;
     center.fromArray(frame.center);
-    if (follow && !frame.geometry) {
-      const delta = center.clone().sub(previous);
+    if (follow && !frame.geometry && !drag && !moved) {
+      const delta = center.clone().sub(followAnchor);
+      // Let the creature bob within the frame without bouncing the camera.
+      // Follow only the excess height on sustained climbs and falls.
+      const margin = orbit.getDistance() * .1;
+      delta.z -= T.MathUtils.clamp(delta.z, -margin, margin);
+      followAnchor.add(delta);
       orbit.target.add(delta);
       camera.position.add(delta);
+    } else {
+      followAnchor.copy(center);
     }
-    previous.copy(center);
     target.visible = !!frame.light;
     if (frame.light) target.position.fromArray(frame.light);
     frame.poses.forEach((p,i) => {
@@ -117,42 +126,94 @@ export function viewport(canvas, moveLight) {
     if (frame.geometry) home();
     sun.target.position.copy(center);
     sun.position.set(2,-3,5).multiplyScalar(radius).add(center);
-    // A swimming world has no solid floor. Keep the reference grid below it.
-    grid.position.set(Math.round(center.x),Math.round(center.y),
-      swim ? center.z-radius*1.4 : floor.position.z);
+    grid.position.x = Math.round(center.x);
+    grid.position.y = Math.round(center.y);
     floor.position.x = center.x;
     floor.position.y = center.y;
   }
 
   function build(frame, task) {
+    cancelDrag();
     for (const mesh of models.children) {
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
     models.clear();
-    swim = task.startsWith('swimming');
-    floor.visible = !swim;
-    floor.position.z = frame.floor;
+    walking = task.startsWith('walking');
+    floor.visible = !task.startsWith('swimming');
+    // Swimming also has a fixed reference plane, even without floor contacts.
+    grid.position.z = floor.position.z = frame.floor;
     for (const spec of frame.geometry) {
       const [type,,role] = spec;
       const color = type === 2 ? 0x1f2938 : role === 'cube' ? 0xff465d :
         role === 'b' ? 0x4ea6fc : 0xf58039;
       const mesh = new T.Mesh(shape(spec), new T.MeshStandardMaterial({color, roughness:.4, metalness:.13}));
+      mesh.userData.role = role;
       mesh.receiveShadow = mesh.castShadow = true;
       models.add(mesh);
     }
     update(frame);
   }
 
+  const ray = new T.Raycaster();
+  function pointerRay(event) {
+    const rect = canvas.getBoundingClientRect();
+    ray.setFromCamera({x:(event.clientX-rect.left)/rect.width*2-1,
+      y:1-(event.clientY-rect.top)/rect.height*2}, camera);
+    return ray;
+  }
+  function dragPlane(point, level) {
+    const normal = level ? new T.Vector3(0,0,1) : camera.getWorldDirection(new T.Vector3());
+    return new T.Plane().setFromNormalAndCoplanarPoint(normal, point);
+  }
+  function project(event, plane) {
+    const point = pointerRay(event).ray.intersectPlane(plane, new T.Vector3());
+    return point && point.distanceTo(camera.position) < camera.far ? point : null;
+  }
+  function endDrag(event) {
+    if (!drag || (event && event.pointerId !== drag.id)) return;
+    if (canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+    drag = null;
+    orbit.enabled = true;
+  }
+  function cancelDrag() {
+    endDrag();
+    pending = null;
+  }
+  // Pick before OrbitControls handles the press. Leave empty space and
+  // secondary buttons to the normal camera gestures.
+  canvas.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || drag || !roots) return;
+    const pointer = pointerRay(event);
+    // The light often overlaps a moving limb. Prefer its solid core, not the halo.
+    const lightHit = target.visible && pointer.intersectObject(target, false)[0];
+    const hit = lightHit || pointer.intersectObjects(models.children, false)[0];
+    if (!hit) return;
+    const role = hit.object.userData.role;
+    if (role && !roots[role]) return;
+    const origin = role ? new T.Vector3().fromArray(roots[role]) : target.position.clone();
+    const plane = dragPlane(lightHit ? origin : hit.point, walking && !(role && event.shiftKey));
+    const anchor = project(event, plane);
+    if (!anchor) return;
+    drag = {id:event.pointerId, role, plane, offset:origin.sub(anchor)};
+    orbit.enabled = false;
+    canvas.setPointerCapture(event.pointerId);
+  }, true);
+  canvas.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const point = project(event, drag.plane);
+    if (!point) return;
+    const position = point.add(drag.offset).toArray();
+    pending = drag.role ? {move:{role:drag.role, position}} : {light:position};
+    drag.held = pending.move;
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+    canvas.addEventListener(type, endDrag);
+  }
   canvas.ondblclick = event => {
     if (!target.visible) return;
-    const ray = new T.Raycaster();
-    ray.setFromCamera({x:event.offsetX/canvas.clientWidth*2-1, y:1-event.offsetY/canvas.clientHeight*2}, camera);
-    // Walkers aim on a level plane. Swimmers can aim above and below themselves.
-    const normal = swim ? camera.getWorldDirection(new T.Vector3()) : new T.Vector3(0,0,1);
-    const plane = new T.Plane().setFromNormalAndCoplanarPoint(normal, target.position);
-    const point = ray.ray.intersectPlane(plane, new T.Vector3());
-    if (point) moveLight(point.toArray());
+    const point = project(event, dragPlane(target.position, walking));
+    if (point) pending = {light:point.toArray()};
   };
   function resize() {
     const {clientWidth:w, clientHeight:h} = canvas;
@@ -164,11 +225,18 @@ export function viewport(canvas, moveLight) {
   new ResizeObserver(resize).observe(canvas);
   resize();
   return {
-    build, update, home,
+    build, update, home, cancelDrag,
+    interaction(steps) {
+      // Keep the latest pointer sample while a frame is in flight, including
+      // the final position after release. A paused scene needs just one update.
+      const change = pending || (steps && drag?.held ? {move:drag.held} : null);
+      pending = null;
+      return change;
+    },
     follow: value => follow = value,
     grid: value => grid.visible = value,
     draw() {
-      orbit.update();
+      if (!drag) orbit.update();
       grid.material.uniforms.distanceScale.value = orbit.getDistance();
       scene.fog.density = .24 / orbit.getDistance();
       renderer.render(scene, camera);

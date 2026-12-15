@@ -1118,11 +1118,12 @@
         "Methods": {
           "initial": {"Signature": "initial()", "Purpose": "Return scene geometry and current frame.", "Parameters": {}},
           "advance": {
-            "Signature": "advance(steps, light=None)",
+            "Signature": "advance(steps, light=None, move=None)",
             "Purpose": "Return a frame after stepping the controllers and physics.",
             "Parameters": {
               "steps": {"Description": "Number of control steps from 0 to 25."},
-              "light": {"Default": "None", "Description": "Optional world position of the target."}
+              "light": {"Default": "None", "Description": "Optional world position of the target."},
+              "move": {"Default": "None", "Description": "Optional mapping with creature role (a or b) and position (world coordinates of its root)."}
             }
           }
         }

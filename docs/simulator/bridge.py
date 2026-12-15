@@ -147,5 +147,5 @@ def dispatch(payload):
                            _read_upload(opponent["genotype"]) if opponent else None)
         frame = session.initial()
     else:
-        frame = session.advance(message["steps"], message.get("light"))
+        frame = session.advance(message["steps"], message.get("light"), message.get("move"))
     return json.dumps(frame, allow_nan=False)

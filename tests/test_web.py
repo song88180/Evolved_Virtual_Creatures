@@ -59,6 +59,42 @@ def test_sine_upload_session_isolation():
     assert b.initial()["time"] == 0
 
 
+@pytest.mark.parametrize("task, specimen, role", [
+    ("swimming_target", "ray", "a"), ("walking_target", "walker", "a"),
+    ("flying_x", "racer", "a"), ("walking_cube", "cube", "b"),
+])
+def test_drag_translates_one_creature_while_paused(task, specimen, role):
+    genotype = _read_upload(json.loads((GALLERY / (specimen + ".json")).read_text()))
+    session = WebScene(task_definition(task), genotype)
+    initial = session.initial()
+    x, y, z = initial["roots"][role]
+    destination = [x + .3, y + .2, z + .4]
+    frame = session.advance(0, move=dict(role=role, position=destination))
+    assert frame["time"] == 0
+    assert frame["roots"][role] == pytest.approx(destination)
+    assert frame["light"] == initial["light"]
+    for spec, before, after in zip(initial["geometry"], initial["poses"], frame["poses"]):
+        if spec[2] == role:
+            assert after == pytest.approx([before[0]+.3, before[1]+.2, before[2]+.4, *before[3:]],
+                                          abs=1e-6)
+        else:
+            assert after == before
+    assert session.advance(1)["time"] == pytest.approx(initial["dt"])
+
+
+def test_drag_respects_floor_and_rejects_bad_requests():
+    genotype = _read_upload(json.loads((GALLERY / "walker.json").read_text()))
+    session = WebScene(task_definition("walking_target"), genotype)
+    floor = session.initial()["floor"]
+    frame = session.advance(0, move=dict(role="a", position=[0, 0, -100]))
+    assert frame["center"][2] > floor
+    for role, pos in [("cube", [1, 2, 3]), ("b", [1, 2, 3]), ("a", [1, 2]),
+                      ("a", [0, 0, float("nan")]), ("a", [0, 1e6, 0])]:
+        with pytest.raises(ValueError):
+            session.advance(0, move=dict(role=role, position=pos))
+    assert session.advance(0)["center"] == frame["center"]
+
+
 def test_nested_runs_and_incomplete_metrics(tmp_path):
     directory = tmp_path / "batch" / "seed1"
     checkpoints = directory / "generation_bests"

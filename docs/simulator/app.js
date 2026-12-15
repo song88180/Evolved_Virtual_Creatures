@@ -14,10 +14,10 @@ const error = text => {
   $('message').textContent = text;
   $('message').hidden = false;
 };
-let pendingLight, source, title, playing = false, speed = 1, stepOnce = false;
+let source, title, playing = false, speed = 1, stepOnce = false;
 let busy = false, dt = 0, elapsed = 0, revision = 0, pendingLoad;
 const viewport3d = (() => {
-  try { return viewport($('view'), pos => pendingLight = pos); }
+  try { return viewport($('view')); }
   catch (e) { error('Unable to start 3D rendering. Check WebGL 2 support.'); throw e; }
 })();
 
@@ -67,7 +67,7 @@ function send(message) {
       $('targetHint').hidden = !frame.light;
       $('message').hidden = true;
       play(true);
-    } else viewport3d.update(frame);
+    } else viewport3d.update(frame, !!message.move);
     $('time').textContent = frame.time.toFixed(2)+' s';
     signals(frame.signals);
   };
@@ -110,10 +110,10 @@ function tick(now) {
     pendingLoad = null;
   } else if (!busy && dt) {
     const steps = stepOnce ? 1 : playing ? Math.min(25,Math.floor(elapsed/dt)) : 0;
-    if (steps || pendingLight) {
+    const interaction = viewport3d.interaction(steps);
+    if (steps || interaction) {
       if (playing) elapsed = Math.max(0,elapsed-steps*dt);
-      send({action:'advance', steps, light:pendingLight});
-      pendingLight = null;
+      send({action:'advance', steps, ...interaction});
       stepOnce = false;
     }
   }
@@ -134,7 +134,8 @@ async function load() {
   $('versus').hidden = !contest;
   dt = elapsed = 0;
   stepOnce = false;
-  pendingLoad = pendingLight = null;
+  pendingLoad = null;
+  viewport3d.cancelDrag();
   play(false);
   error(native ? 'Preparing simulation…' : 'Loading MuJoCo and Python in your browser…');
   try {

@@ -98,9 +98,13 @@ reach the server can see run names and metrics and run simulations.
   another. Hide the population mean to see smaller changes in the best score.
   Follow latest champion checks for new results every five seconds.
 - **Controls** include pause, single step, restart, speed, camera tracking,
-  grid and fullscreen. Drag to orbit, right-drag to pan, and scroll to zoom.
-  Double-click to move the light in a target task. Walkers aim on a horizontal
-  plane. Swimmers aim on a plane through the target facing the camera.
+  grid and fullscreen. Drag the background to orbit, right-drag to pan, and
+  scroll to zoom. Drag a creature by any body part to reposition it, even
+  while paused. Walkers move horizontally by default. Shift-drag a walker
+  to lift it. Swimmers and flyers move in a plane facing the camera.
+  In target tasks, drag the light or double-click to place it. The walking
+  light stays at its current height. Orbit the camera to change the plane
+  of movement for the swimming light.
 
 Each tab runs an independent simulation, paced by the browser. Native mode
 uses Python MuJoCo on the host and sends poses to the browser over WebSocket.

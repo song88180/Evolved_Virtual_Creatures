@@ -176,7 +176,7 @@ def create_app(runs, host="127.0.0.1"):
                         frame = session.initial()
                     elif session and message.get("action") == "advance":
                         frame = await run_in_threadpool(session.advance, message["steps"],
-                                                        message.get("light"))
+                                                        message.get("light"), message.get("move"))
                     else:
                         raise ValueError("Load a creature first.")
                 except Exception as exc:
