@@ -950,6 +950,7 @@ def test_walking_jump_reports_height_and_verified_physics(tmp_path, capsys):
     ])
     header = (tmp_path / "run_info.txt").read_text()
     assert "Max motor effort" in header
+    assert "settle 1.0 s minimum, 10.0 s timeout" in header
     assert "RK4, 16 substeps per control step" in header
     row = json.loads((tmp_path / "metrics.jsonl").read_text())
     assert row["best_fitness"] == row["best_metrics"]["jump_height"] > 0.0

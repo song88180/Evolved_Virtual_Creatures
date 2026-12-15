@@ -157,9 +157,24 @@ def settle_model(
     data: mujoco.MjData,
     config: EvaluationConfig,
 ) -> str | None:
-    """Let a walking creature fall onto the floor before controls and scoring."""
-    settle_steps = max(0, math.ceil(config.settle_seconds / model.opt.timestep))
-    for _ in range(settle_steps):
+    """Settle passively for the task's fixed duration or until sustained rest.
+
+    Tasks with a rest window require continuous floor contact and low speeds
+    for the root and all joints (m/s or rad/s). The window
+    can overlap the minimum settling time.
+    """
+    dt = model.opt.timestep
+    minimum = math.ceil(config.settle_seconds / dt)
+    limit = minimum
+    rest_steps = math.ceil(getattr(config, "rest_seconds", 0.0) / dt)
+    if rest_steps:
+        limit = math.ceil(config.max_settle_seconds / dt)
+        floor_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        if floor_id < 0:
+            return "Settling at rest requires a floor."
+        quiet_steps = 0
+
+    for step in range(1, limit + 1):
         previous_time = float(data.time)
         mujoco.mj_step(model, data)
         if (
@@ -170,7 +185,38 @@ def settle_model(
         failure = simulation_failure_reason(data, previous_time, config)
         if failure is not None:
             return f"{failure} while settling."
+        if not rest_steps or step <= minimum - rest_steps:
+            continue
+        if not _at_rest(model, data, config, floor_id):
+            quiet_steps = 0
+            continue
+        quiet_steps += 1
+        if quiet_steps >= rest_steps:
+            # mj_step can leave contacts one step behind the integrated pose.
+            mujoco.mj_forward(model, data)
+            if has_floor_contact(model, data, floor_id):
+                data.qvel[:] = 0.0
+                mujoco.mj_forward(model, data)
+                return None
+            quiet_steps = 0
+    if rest_steps:
+        return (
+            "Creature did not come to rest on the floor within "
+            f"{config.max_settle_seconds:g} s."
+        )
     return None
+
+
+def _at_rest(model, data, config, floor_id: int) -> bool:
+    # The free root has three linear and three angular velocities. A slowly
+    # tipping root can still carry the whole creature through a large fall.
+    velocity = data.qvel
+    return (
+        np.linalg.norm(velocity[:3]) <= config.rest_speed
+        and np.linalg.norm(velocity[3:6]) <= config.rest_speed
+        and np.all(np.abs(velocity[6:]) <= config.joint_rest_speed)
+        and has_floor_contact(model, data, floor_id)
+    )
 
 
 def creature_height(model: mujoco.MjModel, data: mujoco.MjData) -> float:

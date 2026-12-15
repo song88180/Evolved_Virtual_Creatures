@@ -228,8 +228,12 @@ The available locomotion tasks are:
 | `flying_x` | Fly in the positive x direction. |
 | `flying_away` | Fly away from the starting point. |
 
-For `walking_jump`, the creature settles for one second on the walking floor
-under Earth gravity. Each jump starts at the last instant of floor contact.
+For `walking_jump`, the creature settles under Earth gravity with its motors
+off for at least one second. It must stay on the floor with its body and joints
+nearly still for 0.25 consecutive seconds. If it cannot settle within 10 seconds,
+the start fails. Scoring and playback begin at rest with the clock at zero.
+
+Each jump starts at the last instant of floor contact.
 Default fitness is the largest airborne rise in meters, or zero if the
 creature stays grounded. Each motor is limited to 20 N·m of torque or
 20 N of slide force. The other walking tasks keep their original motor settings.

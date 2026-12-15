@@ -2054,7 +2054,7 @@
       },
       "settle_model": {
         "Signature": "settle_model(model: mujoco.MjModel, data: mujoco.MjData, config: EvaluationConfig) -> str | None",
-        "Purpose": "Let a walking creature fall onto the floor before controls and scoring.",
+        "Purpose": "Allow passive settling before controls and scoring. Tasks with rest_seconds require sustained low root and joint speeds while touching the floor. After at least settle_seconds, a successful start clears residual velocities. A timeout returns a failure reason.",
         "Parameters": {
           "model": {"Type": "mujoco.MjModel", "Default": "required", "Description": "Compiled MuJoCo model."},
           "data": {"Type": "mujoco.MjData", "Default": "required", "Description": "MuJoCo simulation state for the model."},
@@ -3668,7 +3668,14 @@
     },
     "Classes": {
       "WalkingJumpEvaluationConfig": {
-        "Purpose": "Inherits WalkingConfig with the final height threshold and all penalty weights set to zero. Default fitness equals jump_height in meters.",
+        "Purpose": "Inherits WalkingConfig with the final height threshold and all penalty weights set to zero. Requires sustained rest on the floor before scoring. Default fitness equals jump_height in meters.",
+        "Attributes": {
+          "settle_seconds": {"Type": "float", "Default": "1.0", "Description": "Minimum passive settling time in seconds, including the rest window."},
+          "rest_seconds": {"Type": "float", "Default": "0.25", "Description": "Consecutive seconds of floor contact with all speeds within tolerance."},
+          "rest_speed": {"Type": "float", "Default": "0.01", "Description": "Maximum root linear speed in m/s and angular speed in rad/s during rest."},
+          "joint_rest_speed": {"Type": "float", "Default": "0.05", "Description": "Maximum absolute joint velocity component in m/s or rad/s during rest."},
+          "max_settle_seconds": {"Type": "float", "Default": "10.0", "Description": "Maximum total passive settling time before the start fails."}
+        },
         "Example": "config = WalkingJumpEvaluationConfig(episode_seconds=3.0)"
       },
       "WalkingJumpEvaluationResult": {

@@ -105,6 +105,50 @@ def test_skipping_start_rules_does_not_change_the_start_state():
     np.testing.assert_array_equal(states[0][2], states[1][2])
 
 
+def test_jumper_finishes_tipping_before_scoring_or_viewing():
+    # This tall box is still balanced on an edge and tipping slowly at 1 s.
+    genotype = build_genotype(
+        root="body",
+        spec={"body": dict(size=(0.1, 0.1, 0.9), joint_type="free", orientation=(6.4, 0, 0))},
+    )
+    definition = make_definition("walking_jump")
+    model = mujoco.MjModel.from_xml_string(PhenotypeBuilder(genotype, definition).build())
+    states = []
+    for check in (start_rule_failure, None):
+        data = mujoco.MjData(model)
+        assert start_episode(
+            model, data, definition.config, definition.environment, start_check=check
+        ) is None
+        assert data.time == 0.0
+        assert not data.qvel.any()
+        floor = model.geom("floor").id
+        assert simulation.has_floor_contact(model, data, floor)
+        assert data.qpos[2] - data.geom_xpos[floor, 2] == pytest.approx(0.1, abs=0.001)
+        states.append(data.qpos.copy())
+    np.testing.assert_array_equal(*states)
+
+
+def test_jump_rest_window_restarts_on_joint_motion_or_lost_contact(monkeypatch):
+    definition = make_definition(
+        "walking_jump", settle_seconds=0.0, rest_seconds=0.01, max_settle_seconds=0.05
+    )
+    model, data = placed_walker(definition)
+    dt = model.opt.timestep
+    assert definition.config.rest_seconds == 4 * dt
+
+    def step(model, data):
+        data.time += dt
+        data.qvel[6] = 0.2 if round(data.time / dt) == 3 else 0.001
+
+    monkeypatch.setattr(mujoco, "mj_step", step)
+    monkeypatch.setattr(
+        simulation, "has_floor_contact", lambda *_: round(data.time / dt) != 6
+    )
+    assert simulation.settle_model(model, data, definition.config) is None
+    assert data.time == pytest.approx(10 * dt)
+    assert not data.qvel.any()
+
+
 def test_floor_clearance_without_free_root_joint_reports_reason():
     model = mujoco.MjModel.from_xml_string(
         """

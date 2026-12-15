@@ -1783,6 +1783,32 @@ def test_walking_jump_fitness_is_peak_height_and_requires_liftoff():
     assert stationary.fitness == stationary.jump_height == 0.0
 
 
+def test_jump_rejects_airborne_start_at_settling_timeout():
+    definition = make_definition(
+        "walking_jump", settle_seconds=0.0, rest_seconds=0.01, max_settle_seconds=0.05
+    )
+    result = evaluate_task(load_genotype_from_json("examples/jumper_sine.json"), definition)
+    assert result.build_failed
+    assert "did not come to rest" in result.failure_reason
+    assert result.fitness == definition.config.build_failure_fitness
+    assert result.simulated_seconds == 0.0
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"rest_seconds": 0.0},
+        {"rest_speed": -1.0},
+        {"joint_rest_speed": 0.0},
+        {"max_settle_seconds": 0.9},
+        {"max_settle_seconds": 1.0, "rest_seconds": 1.5},
+    ],
+)
+def test_jump_rejects_invalid_settling_settings(overrides):
+    with pytest.raises(ValueError, match=next(iter(overrides))):
+        WalkingJumpEvaluationConfig(**overrides)
+
+
 def test_start_rules_are_enforced_for_scoring_and_skipped_for_viewing():
     definition = make_definition("walking_x", max_creature_height=0.01)
 

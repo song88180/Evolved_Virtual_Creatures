@@ -397,7 +397,9 @@ Both controller families can use eyes, with no genotype flag to switch on:
 
 ## Jumping
 
-`walking_jump` uses the walking floor, gravity and settling rules. With `RolloutPolicy.track_jump_height`, the evaluator records the center of mass at every grounded step. While the creature is airborne, `_JumpHeightTracker` measures its rise above that last grounded height. The largest rise across all jumps is `jump_height` in meters and the default fitness. A creature that never leaves the floor scores zero. Landing posture has no effect on the default score.
+`walking_jump` uses the walking floor and gravity. Before the controller starts, `simulation.settle_model` waits at least one second and requires 0.25 consecutive seconds of floor contact with low velocities. The root's linear and angular speeds must each stay at or below 0.01 m/s and 0.01 rad/s respectively. Each joint velocity component must stay within 0.05 m/s or rad/s. Any motion above these thresholds or loss of contact restarts the quiet period. After 10 seconds without settling, the start fails. Once settled, the simulation clears residual velocities and resets the clock for both scoring and playback.
+
+With `RolloutPolicy.track_jump_height`, the evaluator records the center of mass at every grounded step. While the creature is airborne, `_JumpHeightTracker` measures its rise above that last grounded height. The largest rise across all jumps is `jump_height` in meters and the default fitness. A creature that never leaves the floor scores zero. Landing posture has no effect on the default score.
 
 The environment uses four physics steps per control step to resolve short pushes. `PhenotypeBuilder.add_motor` limits the absolute product of gear and control to `EnvironmentFamily.max_motor_effort` by reducing the gear in the generated model. The cap applies to each motor even if mutation widens its control range. For jumping it is 20 N·m for hinges and ball axes or 20 N for slides. Other tasks leave this field unset.
 

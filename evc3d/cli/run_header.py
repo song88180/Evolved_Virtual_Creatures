@@ -85,10 +85,13 @@ def format_run_header(
         start, end = args.gradual_gravity_change
         lines.append(_row("Gravity schedule", f"{start} -> {end} over {args.generations} generations"))
 
+    settling = f"settle {cfg('settle_seconds')} s"
+    if hasattr(config, "rest_seconds"):
+        settling += f" minimum, {cfg('max_settle_seconds')} s timeout"
     lines += [
         "",
         _section("Scoring"),
-        _row("Episode", f"{cfg('episode_seconds')} s   (settle {cfg('settle_seconds')} s)"),
+        _row("Episode", f"{cfg('episode_seconds')} s   ({settling})"),
         _row("Max body count", f"{cfg('max_body_count')}        weight {cfg('body_count_weight')}"),
         _row(
             "Volume",
