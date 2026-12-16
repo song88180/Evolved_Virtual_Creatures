@@ -23,6 +23,14 @@ button.active,button[aria-pressed=true] {color:var(--mint);background:#203b3d}
 .tabs button,.speed button {flex:1;border:0;background:transparent;font-weight:600;padding:7px 10px;color:var(--muted)}
 .tabs button.active,.speed button.active {background:#2a3646;color:white}
 section {margin-top:16px}
+.ranking {display:grid;grid-template-columns:1fr 1fr 1.5fr 1.5fr;gap:4px;text-align:right;align-items:center;padding:8px;width:100%;font-variant-numeric:tabular-nums}
+.ranking span:first-child {text-align:left}
+div.ranking {margin-top:10px;font-size:11px;color:var(--muted)}
+button.ranking {font-size:13px;margin-bottom:3px;background:transparent;border-color:transparent}
+button.ranking span:nth-child(3) {color:var(--mint)}
+button.ranking:hover {background:var(--control)}
+button.ranking[aria-pressed=true] {background:#1c3236;border-color:#418d80}
+#champions {margin-bottom:10px}
 #gallery {display:grid;gap:8px}
 .specimen {width:100%;text-align:left;justify-content:start;padding:7px;gap:12px;background:transparent;border-color:transparent}
 .specimen.active {background:#1c3236;border-color:#418d80;color:#effffb}

@@ -6,6 +6,58 @@ async function get(url) {
   return response.json();
 }
 
+// The Pages catalog contains ranked champions, with no generation history.
+export function publishedRuns(select) {
+  let catalog, loading = false;
+  const picker = $('collection');
+  const list = $('champions');
+  function render() {
+    const {mode, task, champions} = catalog[picker.selectedIndex];
+    const controller = mode[0].toUpperCase() + mode.slice(1);
+    list.replaceChildren(...champions.map(({rank, seed, fitness, reached, file}) => {
+      const button = document.createElement('button');
+      button.className = 'ranking';
+      const percent = Number((reached * 100).toFixed(1)) + '%';
+      const score = fitness.toFixed(4);
+      button.setAttribute('aria-label', 'Rank '+rank+', seed '+seed+', fitness '+score+', targets reached '+percent);
+      for (const value of [rank, seed, score, percent]) {
+        const cell = document.createElement('span');
+        cell.textContent = value;
+        button.append(cell);
+      }
+      button.onclick = () => {
+        for (const row of list.children) row.setAttribute('aria-pressed', row === button);
+        select({published:file}, task, controller+' #'+rank+' · Seed '+seed);
+      };
+      return button;
+    }));
+    list.firstChild.click();
+  }
+  picker.onchange = render;
+  return async () => {
+    if (loading) return;
+    if (catalog) {
+      list.querySelector('[aria-pressed=true]').click();
+      return;
+    }
+    loading = true;
+    $('catalogStatus').textContent = 'Loading runs…';
+    try {
+      const data = await get('published-runs/index.json');
+      if ($('published').hidden) return;
+      if (!data.length) throw Error('No published runs.');
+      picker.replaceChildren(...data.map(c => new Option(c.id, c.id)));
+      catalog = data;
+      render();
+      $('catalogStatus').hidden = true;
+      $('rankings').hidden = false;
+    } catch {
+      catalog = null;
+      $('catalogStatus').textContent = 'Unable to load published runs. Select Runs to retry.';
+    } finally { loading = false; }
+  };
+}
+
 export function experiments(select, report) {
   let catalog = [], history, selectedRun, selected, pinned, request = 0;
   const key = () => ['best','latest'].includes($('checkpoint').value)

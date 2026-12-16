@@ -21,4 +21,4 @@ evc3d = "evc3d.cli:main"
 include = ["evc3d*", "docs.simulator"]
 
 [tool.setuptools.package-data]
-"docs.simulator" = ["*.html", "*.js", "*.css", "runtime.zip", "vendor/*", "gallery/*.json", "gallery/*.png"]
+"docs.simulator" = ["*.html", "*.js", "*.css", "runtime.zip", "vendor/*", "gallery/*.json", "gallery/*.png", "published-runs/index.json", "published-runs/*/*.json"]

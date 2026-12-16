@@ -17,8 +17,18 @@
 </header>
 <main>
   <aside>
-    <div class="tabs"><button id="galleryTab" class="active">Gallery</button><button id="runsTab" hidden>Runs</button></div>
+    <div class="tabs"><button id="galleryTab" class="active">Gallery</button><button id="runsTab">Runs</button></div>
     <section id="gallery"></section>
+    <section id="published" hidden>
+      <small id="catalogStatus" role="status">Loading runs…</small>
+      <div id="rankings" hidden>
+        <label for="collection">Collection</label>
+        <select id="collection"></select>
+        <div class="ranking" aria-hidden="true"><span>Rank</span><span>Seed</span><span>Fitness</span><span>Reached</span></div>
+        <div id="champions" role="group" aria-label="Ranked champions"></div>
+        <small>Fitness and the percentage of targets reached come from the original evaluation.</small>
+      </div>
+    </section>
     <section id="runs" hidden>
       <div class="row"><input id="search" type="search" placeholder="Filter runs…" aria-label="Filter runs"><button id="refresh" title="Refresh runs" aria-label="Refresh runs">↻</button></div>
       <select aria-label="Experiment" id="run" size="5"></select>

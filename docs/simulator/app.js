@@ -1,5 +1,5 @@
 import {viewport} from './viewport.js';
-import {experiments} from './experiments.js';
+import {experiments, publishedRuns} from './experiments.js';
 
 const $ = id => document.getElementById(id);
 const native = document.documentElement.dataset.engine === 'native';
@@ -121,8 +121,10 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-async function specimen(id) {
-  const response = await fetch('gallery/'+id+'.json');
+async function specimen(source) {
+  if (typeof source !== 'string' && !source.published) return source;
+  const path = typeof source === 'string' ? 'gallery/'+source+'.json' : 'published-runs/'+source.published;
+  const response = await fetch(path);
   if (!response.ok) throw Error('Unable to load specimen.');
   return {genotype:await response.json()};
 }
@@ -139,7 +141,7 @@ async function load() {
   play(false);
   error(native ? 'Preparing simulation…' : 'Loading MuJoCo and Python in your browser…');
   try {
-    const primary = typeof source === 'string' ? await specimen(source) : source;
+    const primary = await specimen(source);
     const other = $('opponent').value;
     const opponent = !contest || !other ? null : other === 'upload' ? uploadedOpponent : await specimen(other);
     if (version !== revision) return;
@@ -171,16 +173,16 @@ function tab(runs) {
   $('galleryTab').classList.toggle('active',!runs);
   $('runsTab').classList.toggle('active',runs);
   $('gallery').hidden = runs;
-  $('runs').hidden = !runs;
+  $('runs').hidden = !runs || !native;
+  $('published').hidden = !runs || native;
   if (!runs) $('watch').checked = false;
 }
 if (native) {
   $('engine').textContent = 'MuJoCo · Server';
   $('docs').hidden = true;
-  $('runsTab').hidden = false;
-  const refresh = experiments(select,error);
-  $('runsTab').onclick = () => { tab(true); refresh(); };
 }
+const openRuns = native ? experiments(select,error) : publishedRuns(select);
+$('runsTab').onclick = () => { tab(true); openRuns(); };
 $('galleryTab').onclick = () => tab(false);
 $('task').onchange = $('opponent').onchange = $('reset').onclick = load;
 $('play').onclick = () => play(!playing);
@@ -221,5 +223,6 @@ for (const id of ['upload','other']) $(id).onclick = () => {
   $('file').click();
 };
 
-$('gallery').firstChild.click();
+if (!native && location.hash === '#runs') $('runsTab').click();
+else $('gallery').firstChild.click();
 requestAnimationFrame(tick);

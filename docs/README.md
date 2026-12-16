@@ -38,6 +38,23 @@ server uses the same frontend and imports the Python package directly.
 The renderer uses Three.js 0.180.0 and OrbitControls. The upstream files
 and MIT license are under `simulator/vendor/`.
 
+### Published runs
+
+On GitHub Pages, [Runs](simulator/#runs) shows the ten ranked champions in
+each of `top10_graph1` and `top10_neural`. Select a collection and a rank
+to load that swimmer. Fitness and target reach rates come from the saved
+evaluations. These collections contain no generation history or run config.
+Playback uses the **Swim to light** defaults with four physics substeps.
+The native server keeps its own Runs browser for local experiments.
+
+To regenerate the catalog from these two folders under `runs/`, use
+`conda run -n mujoco --no-capture-output python tools/export_web_runs.py`.
+Review `docs/simulator/published-runs/` before publishing. The export includes
+only active genotypes and the ranking data. Keep the original runs, XML
+and videos outside the site.
+
+### Gallery
+
 The gallery uses copies of five local champions with archived genes removed.
 The thumbnails are rendered from their actual MuJoCo geometry. Publishing
 the gallery shares these active genotypes.

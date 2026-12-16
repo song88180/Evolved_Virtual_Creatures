@@ -1,0 +1,156 @@
+[
+  {
+    "id": "top10_graph1",
+    "mode": "graph",
+    "task": "swimming_target",
+    "champions": [
+      {
+        "rank": 1,
+        "seed": 113,
+        "file": "top10_graph1/rank01_seed113.json",
+        "fitness": 1.0104213922384941,
+        "reached": 0.8333333333333334
+      },
+      {
+        "rank": 2,
+        "seed": 78,
+        "file": "top10_graph1/rank02_seed78.json",
+        "fitness": 0.9811563829353781,
+        "reached": 1.0
+      },
+      {
+        "rank": 3,
+        "seed": 87,
+        "file": "top10_graph1/rank03_seed87.json",
+        "fitness": 0.9652126006078482,
+        "reached": 1.0
+      },
+      {
+        "rank": 4,
+        "seed": 150,
+        "file": "top10_graph1/rank04_seed150.json",
+        "fitness": 0.9503586423291797,
+        "reached": 1.0
+      },
+      {
+        "rank": 5,
+        "seed": 41,
+        "file": "top10_graph1/rank05_seed41.json",
+        "fitness": 0.937688554431806,
+        "reached": 1.0
+      },
+      {
+        "rank": 6,
+        "seed": 142,
+        "file": "top10_graph1/rank06_seed142.json",
+        "fitness": 0.9286009873052198,
+        "reached": 1.0
+      },
+      {
+        "rank": 7,
+        "seed": 8,
+        "file": "top10_graph1/rank07_seed8.json",
+        "fitness": 0.9007940273389331,
+        "reached": 1.0
+      },
+      {
+        "rank": 8,
+        "seed": 32,
+        "file": "top10_graph1/rank08_seed32.json",
+        "fitness": 0.8997698895950964,
+        "reached": 1.0
+      },
+      {
+        "rank": 9,
+        "seed": 135,
+        "file": "top10_graph1/rank09_seed135.json",
+        "fitness": 0.8933845191965037,
+        "reached": 0.3333333333333333
+      },
+      {
+        "rank": 10,
+        "seed": 108,
+        "file": "top10_graph1/rank10_seed108.json",
+        "fitness": 0.8839674257749047,
+        "reached": 0.8333333333333334
+      }
+    ]
+  },
+  {
+    "id": "top10_neural",
+    "mode": "neural",
+    "task": "swimming_target",
+    "champions": [
+      {
+        "rank": 1,
+        "seed": 328,
+        "file": "top10_neural/rank01_seed328.json",
+        "fitness": 0.9522881377788747,
+        "reached": 1.0
+      },
+      {
+        "rank": 2,
+        "seed": 162,
+        "file": "top10_neural/rank02_seed162.json",
+        "fitness": 0.9352868449372292,
+        "reached": 1.0
+      },
+      {
+        "rank": 3,
+        "seed": 154,
+        "file": "top10_neural/rank03_seed154.json",
+        "fitness": 0.9096883533198558,
+        "reached": 1.0
+      },
+      {
+        "rank": 4,
+        "seed": 92,
+        "file": "top10_neural/rank04_seed92.json",
+        "fitness": 0.9036167391122064,
+        "reached": 1.0
+      },
+      {
+        "rank": 5,
+        "seed": 188,
+        "file": "top10_neural/rank05_seed188.json",
+        "fitness": 0.8951011603456561,
+        "reached": 1.0
+      },
+      {
+        "rank": 6,
+        "seed": 471,
+        "file": "top10_neural/rank06_seed471.json",
+        "fitness": 0.8923715644692458,
+        "reached": 1.0
+      },
+      {
+        "rank": 7,
+        "seed": 436,
+        "file": "top10_neural/rank07_seed436.json",
+        "fitness": 0.8909777257895412,
+        "reached": 1.0
+      },
+      {
+        "rank": 8,
+        "seed": 176,
+        "file": "top10_neural/rank08_seed176.json",
+        "fitness": 0.8892012183319954,
+        "reached": 0.6666666666666666
+      },
+      {
+        "rank": 9,
+        "seed": 494,
+        "file": "top10_neural/rank09_seed494.json",
+        "fitness": 0.8890730535361332,
+        "reached": 1.0
+      },
+      {
+        "rank": 10,
+        "seed": 263,
+        "file": "top10_neural/rank10_seed263.json",
+        "fitness": 0.8871874947821837,
+        "reached": 1.0
+      }
+    ]
+  }
+]

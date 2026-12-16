@@ -136,6 +136,29 @@ def test_run_paths_are_confined(tmp_path):
             _load(root, dict(task="walking_x", source=dict(run=path, key="best")))
 
 
+def test_published_swimmers(tmp_path):
+    root = GALLERY.parent / "published-runs"
+    catalog = json.loads((root / "index.json").read_text())
+    assert [(group["id"], group["mode"]) for group in catalog] == [
+        ("top10_graph1", "graph"), ("top10_neural", "neural"),
+    ]
+    expected = {root / "index.json"}
+    for group in catalog:
+        assert group["task"] == "swimming_target"
+        assert [entry["rank"] for entry in group["champions"]] == list(range(1, 11))
+        for entry in group["champions"]:
+            assert entry["file"] == f"{group['id']}/rank{entry['rank']:02d}_seed{entry['seed']}.json"
+            assert 0 <= entry["reached"] <= 1
+            path = root / entry["file"]
+            expected.add(path)
+            genotype = json.loads(path.read_text())
+            assert "archived_nodes" not in genotype and "archived_connections" not in genotype
+            session = _load(tmp_path, dict(task=group["task"], source=dict(genotype=genotype)))
+            assert session.initial()["mode"] == group["mode"]
+            assert session.advance(1)["time"] > 0
+    assert {path for path in root.rglob("*") if path.is_file()} == expected
+
+
 def test_static_runtime_contains_only_simulation_sources():
     with ZipFile(GALLERY.parent / "runtime.zip") as archive:
         names = archive.namelist()
