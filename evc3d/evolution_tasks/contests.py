@@ -1,16 +1,14 @@
-"""Building blocks of head-to-head contest tasks (``walking_cube``).
+"""Walking contest settings and cube scoring helpers.
 
-In a contest two creatures start on opposite sides of a cube in one simulation
+In the cube contest two creatures start on opposite sides of a cube in one simulation
 (``evc3d.match``) and compete for control of it, as in Sims, "Evolving 3D
 Morphology and Behavior by Competition" (1994). A creature's fitness is its
 mean score over several matches against different opponents of the same
 generation (``evc3d.competition``).
 
-A match reports each creature's metrics; the task's fitness callback scores one
-creature against its opponent. This module holds what contest tasks share: the
-config fields and their rules (``ContestConfig``, combined with the task's
-config base), the relative score of Sims's paper, and the result fields. Each
-task module keeps its own fitness expression.
+Both walking contests share settling and opponent validation. Predator and
+prey have separate arena settings and score each match by contact time,
+proximity and movement. Each task module keeps its own fitness expression.
 """
 
 from __future__ import annotations
@@ -67,22 +65,27 @@ class ContestConfig:
         super().__post_init__()
         if self.cube_size <= 0.0 or self.cube_density <= 0.0:
             raise ValueError("cube_size and cube_density must be greater than zero")
-        if self.start_gap < 0.0:
-            raise ValueError("start_gap must be non-negative")
+        _validate_match_settings(self)
         if not 0.0 < self.control_distance_factor <= 1.0:
             raise ValueError("control_distance_factor must be in (0, 1]")
         if self.idle_stop_seconds < 0.0 or self.idle_speed < 0.0:
             raise ValueError("idle_stop_seconds and idle_speed must be non-negative")
-        if self.rest_speed <= 0.0:
-            raise ValueError("rest_speed must be greater than zero")
-        if self.max_settle_drift <= 0.0:
-            raise ValueError("max_settle_drift must be greater than zero")
-        if self.max_settle_seconds < self.settle_seconds:
-            raise ValueError("max_settle_seconds must be at least settle_seconds")
-        if isinstance(self.opponents, bool) or not isinstance(self.opponents, int):
-            raise ValueError("opponents must be an integer")
-        if self.opponents < 1:
-            raise ValueError("opponents must be at least 1")
+
+
+def _validate_match_settings(config) -> None:
+    """Common placement and pairing rules for both walking contests."""
+    if config.start_gap < 0.0:
+        raise ValueError("start_gap must be non-negative")
+    if config.rest_speed <= 0.0:
+        raise ValueError("rest_speed must be greater than zero")
+    if config.max_settle_drift <= 0.0:
+        raise ValueError("max_settle_drift must be greater than zero")
+    if config.max_settle_seconds < config.settle_seconds:
+        raise ValueError("max_settle_seconds must be at least settle_seconds")
+    if isinstance(config.opponents, bool) or not isinstance(config.opponents, int):
+        raise ValueError("opponents must be an integer")
+    if config.opponents < 1:
+        raise ValueError("opponents must be at least 1")
 
 
 def relative_score(own_distance: float, opponent_distance: float) -> float:

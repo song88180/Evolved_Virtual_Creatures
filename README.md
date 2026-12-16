@@ -90,7 +90,7 @@ Only set `--host` to a LAN address on a trusted network. Anyone who can
 reach the server can see run names and metrics and run simulations.
 
 - **Gallery** includes five evolved specimens. You can also load a genotype
-  JSON file and choose any of the ten tasks. A cube contest defaults to a
+  JSON file and choose any of the eleven tasks. A cube contest defaults to a
   mirror match. Choose a second specimen or load another JSON as the opponent.
 - **Runs** searches the directory tree under `--runs` (default `runs/`).
   Select a run, then choose a checkpoint or click its fitness plot to load the
@@ -229,8 +229,54 @@ The available locomotion tasks are:
 | `walking_jump` | Maximize the rise of the center of mass from takeoff to the peak of a jump. |
 | `walking_target` | Walk toward a light and stay near it. |
 | `walking_cube` | Compete with another walker for control of a cube. |
+| `walking_predator_prey` | Pursue or evade another walker in a bounded arena. |
 | `flying_x` | Fly in the positive x direction. |
 | `flying_away` | Fly away from the starting point. |
+
+### Predator and prey
+
+Train two populations in a square arena with an 8 m side length. Each match
+pairs one orange predator with one blue prey. Both start facing +X, with the
+predator behind the prey and a 0.75 m gap between their surfaces along X.
+The lateral offset changes each generation so the predator sees the prey at
+different bearings. Use `--arena-size` and `--start-gap` to change the layout.
+
+```bash
+evc3d evolve --task walking_predator_prey --population-size 16 --elite-count 2 \
+  --generations 20 --opponents 3 --seed 42 --output-dir runs/chase
+evc3d evaluate --task walking_predator_prey --genotype runs/chase/best_genotype.json \
+  --opponent runs/chase/prey/best_genotype.json
+evc3d view --task walking_predator_prey --genotype runs/chase/best_genotype.json \
+  --opponent runs/chase/prey/best_genotype.json
+```
+
+Population size and elite count apply **per role**. Both pools start from
+`examples/chaser_eye_graph.json` unless you supply `--genotype` for the
+predator and optionally `--prey-genotype` for the prey. Each eye treats the
+opponent's center of mass as a moving light, reporting intensity, azimuth and
+elevation in the eye's local frame. Eyes sense in every direction through
+other parts. Graph and neural controllers can evolve how they use these
+signals. Sine controllers run open loop.
+
+MuJoCo contact between the two walkers counts once per physics step, even
+when several limbs touch. Let `c` be the fraction of time in contact and
+`d` the mean horizontal distance between centers of mass in meters. The
+predator scores `0.75*c + 0.25/(1 + d/2)`. The prey gets the remainder of
+one point. Each walker can earn up to 0.05 extra for moving closer (predator)
+or farther away (prey) compared with staying at its starting point against
+the same opponent path. Each pays its own body, volume and motor costs.
+The motor cost is integrated squared effort times `--energy-weight` (default `1e-6`, ten
+times the cube contest weight).
+
+Fitness is averaged over opponents. The latest generation's predator
+checkpoints are in the run directory and prey checkpoints are in `prey/`.
+Each row of `metrics.jsonl` gives the predator summary and a nested `prey`
+summary. The run browser pairs champions from the same generation. Standalone
+evaluation and viewing start aligned and play a single match. Use
+`evc3d build` with the same task and opponent to export both walkers,
+the arena and a `start` keyframe containing the settled pose.
+
+### Jumping
 
 For `walking_jump`, the creature settles under Earth gravity with its motors
 off for at least one second. It must stay on the floor with its body and joints

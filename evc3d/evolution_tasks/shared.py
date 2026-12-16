@@ -68,6 +68,8 @@ class RolloutPolicy:
     contest: bool = False
     # Measure the greatest center-of-mass rise after leaving the floor.
     track_jump_height: bool = False
+    # Fixed roles, separate breeding pools, and a bounded chase arena.
+    predator_prey: bool = False
 
 
 @dataclass

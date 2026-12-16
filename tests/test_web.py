@@ -27,6 +27,8 @@ def test_scene_for_all_tasks(task, tmp_path):
     genotype = json.loads((GALLERY / "ray.json").read_text())
     if task == "walking_cube":
         genotype = json.loads((GALLERY / "cube.json").read_text())
+    elif task == "walking_predator_prey":
+        genotype = json.loads((ROOT / "examples" / "chaser_eye_graph.json").read_text())
     elif task == "walking_jump":
         # The swimming ray keeps moving throughout the settling timeout.
         genotype = json.loads((ROOT / "examples" / "jumper_sine.json").read_text())
@@ -35,6 +37,8 @@ def test_scene_for_all_tasks(task, tmp_path):
     assert len(initial["geometry"]) == len(initial["poses"]) > 0
     if task == "walking_cube":
         assert {item[2] for item in initial["geometry"]} == {"a", "b", "cube"}
+    if task == "walking_predator_prey":
+        assert {item[2] for item in initial["geometry"]} == {"a", "b", "wall"}
     if task.endswith("_target"):
         assert session.advance(0, [2, 1, 3])["light"] == [2, 1, 3]
     else:

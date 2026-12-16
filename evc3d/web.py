@@ -9,7 +9,7 @@ import re
 
 from .cli.args import resolve_task_definition
 from .cli.evolve import _config_for_generation, _environment_for_generation, _verification_environment
-from .evolution_tasks import task_names
+from .evolution_tasks import task_definition, task_names
 from .genotype_io import load_genotype_from_json
 from .web_scene import WebScene, _read_upload
 
@@ -105,7 +105,7 @@ def _load(root, message):
                 generation = key
             elif rows := _metrics(directory):
                 generation = (max(rows, key=lambda r: r[1]) if key == "best"
-                              and task != "walking_cube" else rows[-1])[0]
+                              and not task_definition(task).is_contest else rows[-1])[0]
     else:
         genotype = _read_upload(source["genotype"])
     definition = resolve_task_definition(args)
@@ -123,6 +123,9 @@ def _load(root, message):
     if other and definition.is_contest:
         opponent = (_checkpoint(_inside(root, other["run"]), other["key"])
                     if "run" in other else _read_upload(other["genotype"]))
+    elif (definition.rollout_policy.predator_prey and "run" in source
+          and config["task"] == task):
+        opponent = _checkpoint(_inside(directory, "prey"), key)
     return WebScene(definition, genotype, opponent)
 
 

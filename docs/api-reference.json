@@ -1115,7 +1115,7 @@
   },
   "evc3d.evolution_tasks": {
     "Overview": {
-      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks. `swimming_target` and `walking_target` are light-seeking tasks built on the helper module `targets` (listed in NON_TASK_MODULES): both set RolloutPolicy.track_target and allow_eye_evolution, and their environments have a light source that a callback places at each episode's target (swimming_target after placement, walking_target after settling, on a horizontal ring).",
+      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks. `swimming_target` and `walking_target` are light-seeking tasks built on the helper module `targets` (listed in NON_TASK_MODULES): both set RolloutPolicy.track_target and allow_eye_evolution, and their environments have a light source that a callback places at each episode's target (swimming_target after placement, walking_target after settling, on a horizontal ring). The walking_predator_prey task uses WalkingPredatorPreyEvaluationConfig and WalkingPredatorPreyEvaluationResult. Its fitness callback awards 75% for contact fraction and 25% for proximity, reverses the score for prey and deducts individual effort and morphology costs. Results include contact_seconds, contact_fraction, mean_separation, match_score, mean_distance_gain, movement_bonus and energy_penalty. The bonus is at most 0.05 for moving closer as predator or farther as prey compared with staying at the start.",
       "Main_Use_Cases": [
         "Add a new locomotion task as a single module",
         "Look up a task's config defaults and result metrics in its module entry"
@@ -1492,7 +1492,7 @@
       },
       "add_contest_arguments": {
         "Signature": "add_contest_arguments(parser: 'argparse.ArgumentParser', *, include_opponents: 'bool' = True) -> 'None'",
-        "Purpose": "Add the contest option group (cube, start gap, control factor, idle stop; --opponents with include_opponents); ignored by non-contest tasks.",
+        "Purpose": "Add the contest option group (arena size, cube, start gap, control factor, idle stop and optionally --opponents); ignored by non-contest tasks.",
         "Parameters": {
           "parser": {"Type": "argparse.ArgumentParser", "Default": "required", "Description": "Subcommand parser."},
           "include_opponents": {"Type": "bool", "Default": "True", "Description": "Add --opponents, the matches each creature plays per generation (evolve)."}
@@ -1542,7 +1542,7 @@
     },
     "Classes": {
       "EyeReader": {
-        "Purpose": "Reads every eye's light signals (intensity, azimuth, elevation; evc3d.light) from a running model, in build order. All zeros without a light_source site.",
+        "Purpose": "Reads every eye's light signals (intensity, azimuth, elevation; evc3d.light) from a running model, in build order. In a chase the other creature’s center of mass supplies the source. With neither an opponent nor a light_source site the signals are zero.",
         "Constructor": {
           "Signature": "EyeReader(model: mujoco.MjModel, eyes: list[EyeSpec])",
           "Parameters": {
@@ -2978,7 +2978,7 @@
       "RolloutPolicy": {
         "Purpose": "Declarative simulation behavior used by the shared evaluation engine.",
         "Constructor": {
-          "Signature": "RolloutPolicy(passive_baseline: 'bool' = False, track_floor_contact: 'bool' = False, track_root_upright: 'bool' = False, horizontal_origin_distance: 'bool' = False, track_target: 'bool' = False, contest: 'bool' = False, track_jump_height: 'bool' = False) -> None",
+          "Signature": "RolloutPolicy(passive_baseline: 'bool' = False, track_floor_contact: 'bool' = False, track_root_upright: 'bool' = False, horizontal_origin_distance: 'bool' = False, track_target: 'bool' = False, contest: 'bool' = False, track_jump_height: 'bool' = False, predator_prey: 'bool' = False) -> None",
           "Parameters": {
             "passive_baseline": {"Type": "bool", "Default": "False", "Description": "Also run a zero-control episode for a fitness-gain comparison."},
             "track_floor_contact": {"Type": "bool", "Default": "False", "Description": "Measure distance until first floor contact."},
@@ -2986,7 +2986,8 @@
             "horizontal_origin_distance": {"Type": "bool", "Default": "False", "Description": "Ignore vertical displacement in distances."},
             "track_target": {"Type": "bool", "Default": "False", "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."},
             "contest": {"Type": "bool", "Default": "False", "Description": "Head-to-head contest: two creatures share one simulation (evc3d.match) and fitness_callback(config, own_metrics, opponent_metrics) scores one against the other, so a population is scored by evc3d.competition and evaluate_task refuses a single genotype."},
-            "track_jump_height": {"Type": "bool", "Default": "False", "Description": "Measure the greatest airborne rise of the center of mass above its height at the last floor contact."}
+            "track_jump_height": {"Type": "bool", "Default": "False", "Description": "Measure the greatest airborne rise of the center of mass above its height at the last floor contact."},
+            "predator_prey": {"Type": "bool", "Default": "False", "Description": "Use fixed predator and prey roles, a bounded arena and two breeding pools for a contest."}
           },
           "Raises": []
         },
@@ -3355,7 +3356,7 @@
     },
     "Classes": {
       "Scene": {
-        "Purpose": "A model ready to step. root_body_id is the body a camera follows (the cube in a contest); controllers and brain drive the first creature, companions any others.",
+        "Purpose": "A model ready to step. root_body_id is the body a camera follows (the cube in walking_cube or the predator in walking_predator_prey); controllers and brain drive the first creature, companions any others.",
         "Constructor": {
           "Signature": "Scene(model: 'mujoco.MjModel', data: 'mujoco.MjData', controllers: 'list[ActuatorController]', root_body_id: 'int', floor_geom_id: 'int', brain: 'BrainRuntime | NeuralRuntime | None' = None, companions: 'tuple[Pilot, ...]' = ()) -> None",
           "Parameters": {
@@ -3401,7 +3402,7 @@
     "Functions": {
       "prepare_scene": {
         "Signature": "prepare_scene(genotype: 'Genotype', definition: 'TaskDefinition', *, shadowsize: 'int' = 4096, spotlight: 'bool' = False, offscreen_size: 'tuple[int, int] | None' = None, opponent: 'Genotype | None' = None) -> 'Scene'",
-        "Purpose": "Build, light, and place a creature exactly as the scored rollout starts; a contest task builds a whole match (creature, opponent, cube) and raises SceneBuildError when either creature cannot be built.",
+        "Purpose": "Build, light, and place a creature exactly as the scored rollout starts; a contest task builds a whole match including the opponent and arena and raises SceneBuildError when either creature cannot be built.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build, evaluate, or mutate."},
           "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Task definition (config, environment, callbacks) to build or evaluate for."},
@@ -4972,7 +4973,7 @@
   },
   "evc3d.match": {
     "Overview": {
-      "Purpose": "One head-to-head match: two creatures and a cube in a single simulation. build_match builds both creatures (names prefixed a_ and b_) and the cube into one model; Match.start places them on opposite sides of the cube (the second turned 180 degrees about Z), lets each relax under gravity far from the cube, slides each in at rest until its nearest part is start_gap from the cube's near face, and resets time; Match.run simulates the contest and measures both creatures; evaluate_match applies the task's fitness callback to each. Collision bits give the second creature its own type bit so the creatures collide with each other, the cube and the floor, while the parts of one creature collide only with self_collision. A failure is blamed on one creature when possible and its opponent is then scored as if the match ended in a tie.",
+      "Purpose": "Two creatures share a simulation. In walking_predator_prey the predator starts behind the prey, each sees the other through its own eyes, and the match measures actual contact time and mean horizontal separation. In walking_cube, build_match builds both creatures (names prefixed a_ and b_) and the cube into one model; Match.start places them on opposite sides of the cube (the second turned 180 degrees about Z), lets each relax under gravity far from the cube, slides each in at rest until its nearest part is start_gap from the cube's near face, and resets time; Match.run simulates the contest and measures both creatures; evaluate_match applies the task's fitness callback to each. Collision bits give the second creature its own type bit so the creatures collide with each other, the cube and the floor, while the parts of one creature collide only with self_collision. A failed chase leaves the other side unscored.",
       "Main_Use_Cases": [
         "Score two genotypes against each other (evaluate_match)",
         "Build and step a match for viewing (build_match, evc3d.scene)"
@@ -4982,6 +4983,7 @@
         "evc3d.scene",
         "evc3d.evolution_tasks.contests",
         "evc3d.evolution_tasks.walking_cube",
+        "evc3d.evolution_tasks.walking_predator_prey",
         "evc3d.phenotype",
         "evc3d.simulation"
       ]
@@ -5017,7 +5019,7 @@
         }
       },
       "Match": {
-        "Purpose": "Two creatures, a cube and a floor in one MuJoCo model. Raises MatchBuildFailure when either creature cannot be built.",
+        "Purpose": "Two walkers sharing either a cube or a bounded chase arena. Raises MatchBuildFailure when either creature cannot be built.",
         "Constructor": {
           "Signature": "Match(genotypes: 'tuple[Genotype, Genotype]', definition: 'task_shared.TaskDefinition')",
           "Parameters": {
@@ -5027,11 +5029,11 @@
           "Raises": ["MatchBuildFailure"]
         },
         "Attributes": {
-          "model": {"Type": "mujoco.MjModel", "Description": "Model holding both creatures, the cube and the floor."},
+          "model": {"Type": "mujoco.MjModel", "Description": "Model holding both creatures and the task environment."},
           "data": {"Type": "mujoco.MjData", "Description": "Simulation state."},
           "mjcf": {"Type": "str", "Description": "XML the model was compiled from."},
           "contestants": {"Type": "tuple[Contestant, Contestant]", "Description": "The two creatures, first genotype first."},
-          "cube_body_id": {"Type": "int", "Description": "Body id of the cube."},
+          "cube_body_id": {"Type": "int", "Description": "Body id of the cube, or -1 in a chase."},
           "cube_geom_id": {"Type": "int", "Description": "Geom id of the cube's box."},
           "probe_geom_id": {"Type": "int", "Description": "Geom id of the tiny probe at the cube's center that distances are measured to."},
           "floor_geom_id": {"Type": "int", "Description": "Geom id of the floor."}
@@ -5109,13 +5111,13 @@
       },
       "evaluate_match": {
         "Signature": "evaluate_match(genotype_a: 'Genotype', genotype_b: 'Genotype', definition: 'task_shared.TaskDefinition') -> 'tuple'",
-        "Purpose": "Play one match and score both creatures with the task's fitness callback. A creature that fails gets the task's failed result; its opponent is scored as if the match ended in a tie at that moment, or gets None when the match never started.",
+        "Purpose": "Play one match and score both creatures with the task's fitness callback. A creature that fails gets the task's failed result; its opponent is scored as if the match ended in a tie at that moment, or gets None if the match never started or a chase was aborted.",
         "Parameters": {
           "genotype_a": {"Type": "Genotype", "Default": "required", "Description": "Creature that starts on the -X side."},
           "genotype_b": {"Type": "Genotype", "Default": "required", "Description": "Creature that starts on the +X side."},
           "definition": {"Type": "task_shared.TaskDefinition", "Default": "required", "Description": "Contest task definition."}
         },
-        "Returns": {"Type": "tuple", "Description": "(result_a, result_b); an entry is None when only the opponent failed before the match started."},
+        "Returns": {"Type": "tuple", "Description": "(result_a, result_b); an entry is None when only the opponent failed before the match started or during a chase."},
         "Raises": []
       }
     },
@@ -5123,7 +5125,7 @@
   },
   "evc3d.competition": {
     "Overview": {
-      "Purpose": "Score a population by matches between its creatures, for contest tasks. Every creature plays config.opponents matches against different creatures of the same generation and its fitness is the mean of its results (Sims's random pairing, opponents * N / 2 matches). Each round shuffles the creatures and pairs neighbors, so every creature plays once per round, with sides drawn at random; config.pairing_seed seeds the pairing. Unbuildable creatures are failed without playing, and a creature that fails in a match gets that failure as its result.",
+      "Purpose": "Score a population by matches between its creatures, for contest tasks. Every creature plays config.opponents matches against different creatures of the same generation and its fitness is the mean of its results (Sims's random pairing, opponents * N / 2 matches). Cube rounds shuffle neighbors and draw sides at random. For walking_predator_prey, provide two equal halves with predators first. Shuffled pools rotate against one another with no same-role matches. config.pairing_seed seeds the pairing. Unbuildable creatures are failed without playing, and a creature that fails in a match gets that failure as its result.",
       "Main_Use_Cases": [
         "Pair a population into matches (pairing_rounds)",
         "Score a generation of a contest task (evaluate_contest, used by evc3d.evolution.evaluate_population)"
@@ -5148,7 +5150,7 @@
       },
       "evaluate_contest": {
         "Signature": "evaluate_contest(population: 'list[Genotype]', definition: 'TaskDefinition', executor: 'Executor') -> 'list[EvaluationResult]'",
-        "Purpose": "Score every genotype from its matches, preserving order.",
+        "Purpose": "Score every genotype from its matches, preserving order. For walking_predator_prey use equal halves, predators first.",
         "Parameters": {
           "population": {"Type": "list[Genotype]", "Default": "required", "Description": "Genotypes of one generation."},
           "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Contest task definition."},
@@ -5169,6 +5171,7 @@
       ],
       "Related_Modules": [
         "evc3d.evolution_tasks.walking_cube",
+        "evc3d.evolution_tasks.walking_predator_prey",
         "evc3d.match",
         "evc3d.competition"
       ]

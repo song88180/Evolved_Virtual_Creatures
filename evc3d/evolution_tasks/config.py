@@ -131,6 +131,8 @@ CONFIG_FIELD_OPTIONS = (
     "stall_min_speed",
     "stall_grace_seconds",
     "stall_window_seconds",
+    "arena_size",
+    "energy_weight",
     "cube_size",
     "cube_density",
     "start_gap",
@@ -217,6 +219,8 @@ class EvaluationConfig:
         ):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name} must be non-negative")
+        if getattr(self, "energy_weight", 0.0) < 0.0:
+            raise ValueError("energy_weight must be non-negative")
         if self.max_volume <= self.volume_penalty_cutoff:
             raise ValueError("max_volume must be greater than volume_penalty_cutoff")
         if not 0.0 <= self.min_center_height_fraction <= 1.0:

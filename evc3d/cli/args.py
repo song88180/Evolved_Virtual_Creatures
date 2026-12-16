@@ -47,7 +47,10 @@ def add_genotype_argument(parser: argparse.ArgumentParser, help: str) -> None:
         "--genotype",
         type=Path,
         default=DEFAULT_GENOTYPE_PATH,
-        help=f"{help} (default: examples/example_genotype.json)",
+        help=(
+            f"{help} (default: examples/example_genotype.json, "
+            "examples/chaser_eye_graph.json for walking_predator_prey)"
+        ),
     )
 
 
@@ -148,6 +151,10 @@ def add_scoring_arguments(
 ) -> None:
     """Options that only affect how an episode is scored."""
     group = parser.add_argument_group("scoring")
+    group.add_argument(
+        "--energy-weight", type=float,
+        help="Penalty per unit of integrated squared motor effort (predator and prey default 1e-6).",
+    )
     group.add_argument(
         "--episode-seconds",
         type=float,
@@ -343,7 +350,13 @@ def add_contest_arguments(
     ``include_opponents`` adds --opponents, the matches each creature plays
     per generation (``evolve``; scoring one match plays exactly one).
     """
-    group = parser.add_argument_group("contest (walking_cube only)")
+    # Resolve the task-specific seed after parsing, preserving explicit paths.
+    parser.set_defaults(genotype=None)
+    group = parser.add_argument_group("walking contests")
+    group.add_argument(
+        "--arena-size", type=float,
+        help="Side length in meters for walking_predator_prey. (default: 8)",
+    )
     if include_opponents:
         group.add_argument(
             "--opponents",
@@ -372,8 +385,8 @@ def add_contest_arguments(
         type=float,
         default=None,
         help=(
-            "Distance in meters from the cube's near face to the part of each "
-            "creature nearest it at the start. (default: task default, 2.5)"
+            "Initial gap in meters between predator and prey along X (0.75), "
+            "or from each creature to the cube's near face (2.5)."
         ),
     )
     group.add_argument(
@@ -414,7 +427,8 @@ def add_opponent_argument(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "Contest tasks: genotype JSON path of the creature to compete "
-            "against; --genotype starts on the -X side. (default: the same "
+            "against. In walking_predator_prey --genotype is the predator "
+            "and --opponent is the prey. (default: the same "
             "genotype, playing against itself)"
         ),
     )
@@ -462,8 +476,8 @@ def add_mutation_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "Allow mutations to turn body parts into eyes and back, and to "
-            "create fresh eyes. (default: the task's default, on only for "
-            "swimming_target; off for evc3d mutate)"
+            "create fresh eyes. (default: on for target tasks and "
+            "walking_predator_prey, off otherwise)"
         ),
     )
     group.add_argument(
@@ -525,9 +539,14 @@ def validate_task_options(args: argparse.Namespace) -> None:
     so they can be reported as usage errors.
     """
     try:
-        resolve_task_definition(args)
+        definition = resolve_task_definition(args)
     except ValueError as error:
         raise ValueError(option_message(str(error))) from error
+    if getattr(args, "genotype", None) is None:
+        args.genotype = (
+            REPO_ROOT / "examples" / "chaser_eye_graph.json"
+            if definition.rollout_policy.predator_prey else DEFAULT_GENOTYPE_PATH
+        )
 
 
 def option_message(message: str) -> str:

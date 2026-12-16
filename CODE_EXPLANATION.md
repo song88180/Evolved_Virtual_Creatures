@@ -431,7 +431,7 @@ Per step the creature has closed `d0 - max(d(t), reach_radius)` meters. Fitness 
 
 ## The Cube Contest
 
-`walking_cube` is the head-to-head task of Sims, "Evolving 3D Morphology and Behavior by Competition" (1994). Two walkers start on opposite sides of a cube and compete for control of it. Unlike every other task, a creature's fitness depends on its opponent, so the task is declared with `RolloutPolicy.contest` and a genotype cannot be scored alone: `evaluate_task` refuses it, and `evolution.evaluate_population` hands the whole generation to `competition.evaluate_contest`. Everything after scoring (sorting, tournament selection, mutation, checkpoints) is unchanged, because the unit of evolution is still one genotype with one fitness.
+`walking_cube` is the head-to-head task of Sims, "Evolving 3D Morphology and Behavior by Competition" (1994). Two walkers start on opposite sides of a cube and compete for control of it. A creature's fitness depends on its opponent, so the task is declared with `RolloutPolicy.contest` and a genotype cannot be scored alone: `evaluate_task` refuses it, and `evolution.evaluate_population` hands the whole generation to `competition.evaluate_contest`. Everything after scoring (sorting, tournament selection, mutation, checkpoints) is unchanged, because the unit of evolution is still one genotype with one fitness.
 
 **One match** (`match.py`). `PhenotypeBuilder` takes a `name_prefix` and `collision_bits` and can add companion creatures and an arena callback to one model, so `build_match` builds the first creature (`a_` names), the second (`b_`) and the cube (with a tiny probe geom at its center) together. `Match.start` turns the second creature 180 degrees about Z, lifts each to the floor clearance and lets each relax under gravity far from the cube until it rests on the floor (`rest_speed`, at most `max_settle_seconds`; a creature that cannot, for example one thrown into the air by overlapping parts pushing each other apart under `--self-collision`, fails, because it would start airborne with stored energy), then slides each along X, at rest, until its nearest part is `start_gap` from the cube's near face (Sims's "starting zones": creatures cannot win by sprawling or falling toward the cube while settling, a loophole an earlier version had). `Match.run` steps both controllers each control step and ends early when nothing has moved for `idle_stop_seconds`. Per creature it measures the shortest distance from its surface to the cube's center, whether it touches the cube, and whether it touches it from the side opposite its center of mass (wrapped around it); that last case multiplies its distance by `control_distance_factor`. The task's fitness callback is Sims's relative score, `1 + (d_opponent - d_own) / (d_own + d_opponent)` (0 to 2, 1 for a tie, the two creatures' scores summing to 2), minus the usual body-count, volume and energy penalties.
 
@@ -442,6 +442,35 @@ Per step the creature has closed `d0 - max(d(t), reach_radius)` meters. Fitness 
 **Pairing** (`competition.py`). Each of `opponents` rounds shuffles the generation and pairs neighbors, so every creature plays once per round against a different creature, with sides drawn at random (Sims's random pairing: `opponents * N / 2` matches per generation). A creature's fitness is the mean over its matches. The pairing is seeded by `config.pairing_seed`, which `evc3d evolve` derives from the run seed and the generation.
 
 Because fitness is relative to each generation's opponents, it is not comparable across generations: `evolve` keeps the latest generation's best (not the highest ever) as `best_genotype.json`, and `--verify-top` does not apply. `evc3d evaluate --opponent B.json` plays one match, and `evc3d view --opponent B.json` shows one (the camera follows the cube; `--mp4` records it). Scene objects for viewing hold the second creature as `Scene.companions`.
+
+## Predator and prey
+
+`walking_predator_prey` uses the same two-creature match engine with
+`RolloutPolicy.predator_prey`. The first walker is the predator and the
+second is the prey. Inward-facing planes enclose the floor. Each walker
+settles in its own half and then starts at rest. Distances to the planes
+give the outermost surfaces used to set the starting gap along X. The
+generation's pairing seed also varies the lateral offset. Both graph and
+neural eye readers use the other root's `data.subtree_com` as their moving
+source in place of a shared light site.
+
+`_ChaseTracker` records contact at every physics step, excluding the world
+and self contacts. It also measures mean horizontal separation and compares
+it with the distance each walker would have seen from its starting position
+along the opponent's actual path. Closing that distance helps the predator
+and increasing it helps the prey. The bonus is `0.05 * tanh(max(0, gain))`
+for mean gain in meters. This encourages movement even against weak rivals.
+The main score is 75% contact fraction and 25% proximity for the predator,
+with the remaining share for the prey. Each walker pays for its own control
+effort, volume and body count.
+
+`evaluate_contest` expects two equal halves, predators first. The scheduler
+shuffles each half and rotates the pairings. An aborted match gives the
+survivor no score. A walker left without scores tries an available opponent
+of the other role. Evolution ranks, selects and mutates each half separately.
+Predator checkpoints use the normal run paths and prey checkpoints use the
+same names under `prey/`. The prey summary is nested under `prey` in each
+row of `metrics.jsonl`.
 
 ## Generated Output
 
@@ -461,7 +490,7 @@ Natural places to grow:
 
 - Add crossover operations to combine two genotypes.
 - Record mutation history across multiple mutation steps if longer evolutionary traces are needed.
-- Add or tune fitness functions in the task-specific modules under `evolution_tasks/`. Current CLI tasks are `swimming_x`, `walking_x`, `flying_x`, `swimming_away`, `walking_away`, `walking_jump`, `flying_away`, `swimming_target`, `walking_target`, and `walking_cube`; the `_x` variants reward positive X-axis progress, the `_away` variants reward average speed away from the starting point, and `swimming_target` rewards reaching and staying at a light source. Flying tasks start above the floor, use horizontal speed, penalize center-of-mass height loss and earlier ground contact, and add a bonus when no ground contact occurs. A new task is a single module whose filename is its task name and which contains its config and result dataclasses, fitness callback, rollout policy, and `TASK_DEFINITION` (failed evaluations get a generic result from `failed_result`); lazy loading then supplies CLI discovery, shared evaluation dispatch, environment selection, and result presentation metadata without registration side effects.
+- Add or tune fitness functions in the task-specific modules under `evolution_tasks/`. Current CLI tasks are `swimming_x`, `walking_x`, `flying_x`, `swimming_away`, `walking_away`, `walking_jump`, `flying_away`, `swimming_target`, `walking_target`, `walking_cube`, and `walking_predator_prey`; the `_x` variants reward positive X-axis progress, the `_away` variants reward average speed away from the starting point, and `swimming_target` rewards reaching and staying at a light source. Flying tasks start above the floor, use horizontal speed, penalize center-of-mass height loss and earlier ground contact, and add a bonus when no ground contact occurs. A new task is a single module whose filename is its task name and which contains its config and result dataclasses, fitness callback, rollout policy, and `TASK_DEFINITION` (failed evaluations get a generic result from `failed_result`); lazy loading then supplies CLI discovery, shared evaluation dispatch, environment selection, and result presentation metadata without registration side effects.
 
 ## Summary
 

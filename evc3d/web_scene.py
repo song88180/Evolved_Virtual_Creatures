@@ -42,13 +42,20 @@ class WebScene:
             i for i in range(model.ngeom)
             if model.geom_bodyid[i] and model.geom_rgba[i, 3] > 0
         ]
+        if definition.rollout_policy.predator_prey:
+            self.indices.extend(
+                mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "rail_" + name)
+                for name in ("west", "east", "south", "north")
+            )
         self.geometry = []
         self.roots = {}
         first = model.body_rootid[model.geom_bodyid[self.indices[0]]]
         for i in self.indices:
             root = model.body_rootid[model.geom_bodyid[i]]
             role = "cube" if i == cube else "a" if root == first else "b"
-            if role != "cube":
+            if root == 0:
+                role = "wall"
+            elif role != "cube":
                 self.roots[role] = root
             spec = [int(model.geom_type[i]), model.geom_size[i].tolist(), role]
             if model.geom_type[i] == mujoco.mjtGeom.mjGEOM_MESH:

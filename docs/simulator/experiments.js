@@ -23,15 +23,17 @@ export function experiments(select, report) {
     const {rows,task} = history;
     const {width:w,height:h} = canvas;
     ctx.clearRect(0,0,w,h);
-    $('note').textContent = task === 'walking_cube' ? 'Scores depend on each generation’s opponents.' : '';
+    const chase = task === 'walking_predator_prey';
+    const contest = chase || task === 'walking_cube';
+    $('note').textContent = chase ? 'Predator fitness against that generation’s prey.' : contest ? 'Scores depend on each generation’s opponents.' : '';
     const chosen = key();
-    const best = chosen === 'best' && task !== 'walking_cube';
+    const best = chosen === 'best' && !contest;
     selected = best ? rows.reduce((a,b) => !a || b[1]>a[1] ? b : a, null)
       : chosen === 'latest' || chosen === 'best' ? rows.at(-1) : rows.find(r => r[0] === chosen);
     $('pin').disabled = !selected && !pinned;
     $('comparison').textContent = '';
     if (pinned) {
-      const difference = selected && task === pinned.task && task !== 'walking_cube'
+      const difference = selected && task === pinned.task && !contest
         ? ' · Change '+(selected[1]-pinned.score).toFixed(3) : '';
       $('comparison').textContent = pinned.run+' · Gen '+pinned.generation+
         ' · Best '+pinned.score.toFixed(3)+difference;

@@ -1,19 +1,19 @@
-"""One head-to-head match: two creatures and a cube in a single simulation.
+"""One head-to-head match between two creatures in a single simulation.
 
 ``evaluate_match`` scores two genotypes against each other on a contest task
 (see ``evc3d.evolution_tasks.contests``); ``evc3d.competition`` pairs a whole
 population into matches. ``Match`` is the scene itself, also used to watch a
-match (``evc3d.scene``): it builds both creatures into one model, places them
-on opposite sides of a cube, settles them, and steps them together.
+match (``evc3d.scene``). In a chase the first walker pursues the second in a
+closed arena. In a cube contest they start on opposite sides of a cube.
 
-Collision bits. Every creature must touch the floor and the cube; the two
-creatures must also touch each other, but the parts of one creature collide
+Collision bits. Both creatures can touch the floor and any arena objects.
+They can also touch each other, but the parts of one creature collide
 with each other only when the task asks for it (``config.self_collision``).
 The second creature therefore gets its own type bit, ``OPPONENT_BIT``, which
 the first creature (and the cube) collide with. The bit values assume the
 walking environment (floor type 1, floor affinity 2, creature type 2).
 
-Placement. The first creature starts on the -X side facing +X, the second is
+Cube placement. The first creature starts on the -X side facing +X, the second is
 turned 180 degrees about Z on the +X side, so the cube lies straight ahead of
 both. As in Sims's paper, each creature first relaxes under gravity far from
 the cube (so it cannot sprawl or topple toward the cube after being placed),
@@ -21,14 +21,15 @@ then is slid along X until its nearest part is ``start_gap`` from the cube's
 near face (measured to the cube's center), whatever its shape, and starts at rest.
 
 Failures are attributed to one creature when possible (unbuildable, numerically
-unstable, a disallowed self-collision), and the other is then scored as if the
-match ended in a tie at that moment. A failure of the cube's own state is
-blamed on both.
+unstable, a disallowed self-collision), and the survivor receives a tie in the
+cube contest or no score for an aborted chase. A failure of the cube's own
+state is blamed on both.
 """
 
 from __future__ import annotations
 
 import math
+import random
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
@@ -47,7 +48,7 @@ from .evaluation import check_buildable
 from .evolution_tasks import shared as task_shared
 from .genotype import Genotype
 from .graph_analysis import PhenotypeBuildAbort
-from .phenotype import PhenotypeBuilder, vec_to_str
+from .phenotype import BODY_RGBA, PhenotypeBuilder, vec_to_str
 from .simulation import (
     creature_geom_ids,
     has_nonparent_self_collision,
@@ -130,6 +131,35 @@ class MatchOutcome:
     failures: dict[int, str]
 
 
+class _ChaseTracker:
+    """Accumulate shared contact time and each walker's effect on separation."""
+
+    def __init__(self, model, contestants):
+        self.predator, self.prey = contestants
+        self.roles = np.zeros(model.ngeom, dtype=int)
+        self.roles[self.predator.geom_ids] = 1
+        self.roles[self.prey.geom_ids] = -1
+        self.contact_steps = 0
+        self.separation_sum = 0.0
+        self.gain = [0.0, 0.0]
+
+    def observe(self, data):
+        # One interval regardless of contact point count. The role product
+        # is zero for walls and floor, positive for self contacts.
+        contacts = data.contact
+        roles = self.roles[contacts.geom1] * self.roles[contacts.geom2]
+        if np.any((roles == -1) & (contacts.dist <= 0)):
+            self.contact_steps += 1
+
+        a = data.subtree_com[self.predator.root_body_id, :2]
+        b = data.subtree_com[self.prey.root_body_id, :2]
+        distance = math.dist(a, b)
+        self.separation_sum += distance
+        # Compare to staying at the start against the same opponent path.
+        self.gain[0] += math.dist(self.predator.start_center_of_mass[:2], b) - distance
+        self.gain[1] += distance - math.dist(self.prey.start_center_of_mass[:2], a)
+
+
 def contest_collision_bits(
     environment, self_collision: bool
 ) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
@@ -182,6 +212,39 @@ def _add_cube(worldbody: ET.Element, definition, bits: tuple[int, int]) -> None:
     probe.set("rgba", "0 0 0 0")
 
 
+def _add_arena(worldbody: ET.Element, definition) -> None:
+    """Inward collision planes cannot be jumped over. Low rails mark the edges."""
+    half = definition.config.arena_size / 2
+    floor = definition.environment.floor_position[2]
+    for name, normal in (
+        ("west", (1, 0, 0)), ("east", (-1, 0, 0)),
+        ("south", (0, 1, 0)), ("north", (0, -1, 0)),
+        ("ceiling", (0, 0, -1)),
+    ):
+        x, y, z = normal
+        pos = (-half * x, -half * y, floor - 2 * half * z)
+        ET.SubElement(
+            worldbody, "geom", name=name, type="plane", pos=vec_to_str(pos),
+            zaxis=vec_to_str(normal), size="0 0 0.05", rgba="0 0 0 0",
+            contype="1", conaffinity="0",
+        )
+        if not z:
+            ET.SubElement(
+                worldbody, "geom", name=f"rail_{name}", type="box",
+                pos=vec_to_str(pos), rgba="0.65 0.83 0.95 1",
+                size=vec_to_str((0.025 if x else half, 0.025 if y else half, 0.04)),
+                contype="0", conaffinity="0",
+            )
+    for body in worldbody.findall("body"):
+        prey = body.get("name", "").startswith(SECOND_CREATURE_PREFIX)
+        x = half / 2 if prey else -half / 2
+        body.set("pos", vec_to_str((x, 0, definition.environment.initial_root_position[2])))
+        if prey:
+            for geom in body.iter("geom"):
+                if geom.get("rgba") == BODY_RGBA:
+                    geom.set("rgba", "0.25 0.7 0.95 1")
+
+
 def wraps_cube(
     contact_position: np.ndarray, cube_center: np.ndarray, center_of_mass: np.ndarray
 ) -> bool:
@@ -198,7 +261,7 @@ def _id(model: mujoco.MjModel, kind, name: str) -> int:
 
 
 class Match:
-    """Two creatures, a cube and a floor in one MuJoCo model.
+    """Two walkers in one MuJoCo model.
 
     Build with ``build_match``; ``start`` places and settles the scene, then
     ``run`` simulates the contest, or a viewer steps it with ``apply_controls``.
@@ -212,6 +275,7 @@ class Match:
         self.definition = definition
         self.config = definition.config
         self.environment = definition.environment
+        self.chase = definition.rollout_policy.predator_prey
 
         # Reject unbuildable creatures one by one first, so each is blamed alone.
         solo = [check_buildable(genotype, definition) for genotype in genotypes]
@@ -232,11 +296,15 @@ class Match:
                 genotypes[1], definition, SECOND_CREATURE_PREFIX, second_bits
             ),
         )
+
+        def arena(worldbody):
+            if self.chase:
+                _add_arena(worldbody, definition)
+            else:
+                _add_cube(worldbody, definition, cube_bits)
+
         try:
-            mjcf = builders[0].build(
-                companions=[builders[1]],
-                arena=lambda worldbody: _add_cube(worldbody, definition, cube_bits),
-            )
+            mjcf = builders[0].build(companions=[builders[1]], arena=arena)
             self.model = mujoco.MjModel.from_xml_string(mjcf)
         except (PhenotypeBuildAbort, ValueError) as error:
             raise MatchBuildFailure((str(error), str(error))) from error
@@ -248,15 +316,23 @@ class Match:
         self.cube_body_id = _id(model, mujoco.mjtObj.mjOBJ_BODY, CUBE_BODY)
         self.cube_geom_id = _id(model, mujoco.mjtObj.mjOBJ_GEOM, CUBE_GEOM)
         self.probe_geom_id = _id(model, mujoco.mjtObj.mjOBJ_GEOM, CUBE_CENTER_GEOM)
-        self._cube_qpos_ids, self._cube_dof_ids = self._state_ids(
-            np.array([self.cube_body_id])
-        )
+        if not self.chase:
+            self._cube_qpos_ids, self._cube_dof_ids = self._state_ids(
+                np.array([self.cube_body_id])
+            )
         self.contestants = tuple(
             self._contestant(builder, genotype, toward, item)
             for builder, genotype, toward, item in zip(
                 builders, genotypes, (1.0, -1.0), solo
             )
         )
+        if self.chase:
+            for side, contestant in enumerate(self.contestants):
+                reader = contestant.brain
+                if isinstance(reader, NeuralRuntime):
+                    reader = reader.eyes
+                if reader is not None:
+                    reader.opponent_root_id = self.contestants[1 - side].root_body_id
 
     def _state_ids(self, body_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Indices into qpos and qvel of the joints of ``body_ids``."""
@@ -308,19 +384,73 @@ class Match:
 
     def start(self) -> dict[int, str]:
         """Place both creatures, let them settle, and return failures by side."""
-        failures = self._place()
+        failures = self._place_in_arena(settled=False) if self.chase else self._place()
         if failures:
             return failures
         failures = self._settle()
         if failures:
             return failures
-        self._slide_to_start_gap()
+        if self.chase:
+            failures = self._place_in_arena(settled=True)
+            if failures:
+                return failures
+        else:
+            self._slide_to_start_gap()
         self.data.time = 0.0
         for contestant in self.contestants:
             contestant.start_center_of_mass = contestant.center_of_mass(
                 self.model, self.data
             )
         return {}
+
+    def _place_in_arena(self, *, settled: bool) -> dict[int, str]:
+        """Face both walkers along +X and leave the requested gap between surfaces."""
+        model, data, config = self.model, self.data, self.config
+        size = config.arena_size
+        # A common lateral offset for the generation varies the bearing seen
+        # by both roles. Standalone matches (seed zero) start straight ahead.
+        offset = 0.0
+        if settled and config.pairing_seed:
+            spread = min(size / 8, config.start_gap / 2)
+            offset = random.Random(config.pairing_seed).uniform(-spread, spread)
+        failures = {}
+        mujoco.mj_forward(model, data)
+        for side, contestant in enumerate(self.contestants):
+            joint = root_free_joint(model, contestant.root_body_id)
+            if joint is None:
+                failures[side] = "creature has no free root joint."
+                continue
+            adr = int(model.jnt_qposadr[joint])
+            if not settled:
+                data.qpos[adr:adr + 3] = 0
+                mujoco.mj_forward(model, data)
+                lift_to_floor_clearance(
+                    model, data, self.floor_geom_id,
+                    self.environment.initial_floor_clearance or 0.0, contestant.root_body_id,
+                )
+            # Plane distances give the true support along each axis, including
+            # for rotated capsules and meshes. Recompute after passive settling.
+            distances = []
+            fromto = np.empty(6)
+            for wall in ("west", "east", "south", "north", "ceiling"):
+                plane = _id(model, mujoco.mjtObj.mjOBJ_GEOM, wall)
+                distances.append(min(
+                    mujoco.mj_geomDistance(model, data, plane, geom, 2 * size, fromto)
+                    for geom in contestant.geom_ids
+                ))
+            west, east, south, north, ceiling = distances
+            room = (size - config.start_gap) / 2
+            if size - west - east > room or south + north < 0 or ceiling < 0:
+                failures[side] = "Creature does not fit in its starting area."
+                continue
+            data.qpos[adr] += east - size + room if side == 0 else size - room - west
+            shift = (north - south) / 2 + (offset if side else -offset)
+            data.qpos[adr + 1] += min(north, max(-south, shift))
+            data.qvel[contestant.dof_ids] = 0
+            mujoco.mj_forward(model, data)
+            if not settled:
+                contestant.placed_center_of_mass = contestant.center_of_mass(model, data)
+        return failures
 
     def _place(self) -> dict[int, str]:
         model, data = self.model, self.data
@@ -455,7 +585,7 @@ class Match:
                 reason = task_shared.DISALLOWED_COLLISION_REASON
             if reason is not None:
                 failures[side] = reason
-        if not failures:
+        if not self.chase and not failures:
             reason = simulation_failure_reason(
                 data, previous_time, config, self._cube_qpos_ids, self._cube_dof_ids
             )
@@ -470,6 +600,7 @@ class Match:
         max_steps = max(1, math.ceil(config.episode_seconds / model.opt.timestep))
         previous_time = float(data.time)
         idle_seconds = 0.0
+        chase = _ChaseTracker(model, self.contestants) if self.chase else None
         failures: dict[int, str] = {}
         for step in range(max_steps):
             if data.time >= config.episode_seconds:
@@ -490,7 +621,9 @@ class Match:
                 contestant.angular_speed_sum += float(
                     np.linalg.norm(data.qvel[root_dof + 3:root_dof + 6])
                 )
-            if config.idle_stop_seconds > 0.0:
+            if chase is not None:
+                chase.observe(data)
+            elif config.idle_stop_seconds > 0.0:
                 moving = float(np.max(np.abs(data.qvel))) > config.idle_speed
                 idle_seconds = 0.0 if moving else idle_seconds + dt
                 if idle_seconds >= config.idle_stop_seconds:
@@ -502,6 +635,16 @@ class Match:
             None if side in failures else self._metrics(side, steps_taken)
             for side in range(2)
         ]
+        if chase is not None:
+            for side, item in enumerate(metrics):
+                if item is not None:
+                    item.update(
+                        predator=side == 0,
+                        contact_seconds=chase.contact_steps * model.opt.timestep,
+                        contact_fraction=chase.contact_steps / steps_taken,
+                        mean_separation=chase.separation_sum / steps_taken,
+                        mean_distance_gain=chase.gain[side] / steps_taken,
+                    )
         return MatchOutcome(metrics, failures)
 
     # -- measuring -------------------------------------------------------------
@@ -544,11 +687,9 @@ class Match:
             contestant.center_of_mass(model, data) - contestant.start_center_of_mass
         )
         displacement[2] = 0.0
-        forward = float(displacement[0]) * contestant.toward_cube
-        distance = self.cube_distance(contestant)
-        touching, controlling = self.touches_cube(contestant)
+        forward = float(displacement[0]) * (1.0 if self.chase else contestant.toward_cube)
         origin_distance = float(np.linalg.norm(displacement))
-        return dict(
+        metrics = dict(
             origin_distance=origin_distance,
             average_origin_speed=origin_distance / seconds,
             forward_distance=forward,
@@ -560,6 +701,13 @@ class Match:
             actuator_count=len(contestant.actuator_ids),
             body_count=contestant.body_count,
             total_volume=contestant.total_volume,
+        )
+        if self.chase:
+            return metrics
+        distance = self.cube_distance(contestant)
+        touching, controlling = self.touches_cube(contestant)
+        return dict(
+            metrics,
             cube_distance=distance,
             adjusted_cube_distance=(
                 distance * config.control_distance_factor if controlling else distance
@@ -589,7 +737,7 @@ def evaluate_match(
     ``genotype_a`` starts on the -X side. A creature that fails gets the task's
     failed result. A creature whose opponent failed is scored as if the match
     ended in a tie at that moment, or gets ``None`` when the match never
-    started (the opponent was unbuildable).
+    started. A chase that aborts partway also returns None for the survivor.
     """
     config = definition.config
 
@@ -609,7 +757,8 @@ def evaluate_match(
             results.append(failed(outcome.failures[side]))
             continue
         own = outcome.metrics[side]
-        if own is None:  # the match never started
+        if own is None or (match.chase and outcome.failures):
+            # A short, aborted chase cannot establish successful escape.
             results.append(None)
             continue
         opponent = outcome.metrics[1 - side] or own

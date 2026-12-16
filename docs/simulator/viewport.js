@@ -154,7 +154,7 @@ export function viewport(canvas) {
     grid.position.z = floor.position.z = frame.floor;
     for (const spec of frame.geometry) {
       const [type,,role] = spec;
-      const color = type === 2 ? 0x1f2938 : role === 'cube' ? 0xff465d :
+      const color = role === 'wall' ? 0xa5d8ec : type === 2 ? 0x1f2938 : role === 'cube' ? 0xff465d :
         role === 'b' ? 0x4ea6fc : 0xf58039;
       const mesh = new T.Mesh(shape(spec), new T.MeshStandardMaterial({color, roughness:.4, metalness:.13}));
       mesh.userData.role = role;

@@ -62,7 +62,7 @@ function send(message) {
       viewport3d.build(frame,$('task').value);
       dt = frame.dt;
       $('mode').textContent = frame.mode;
-      $('parts').textContent = frame.geometry.filter(g => g[2] !== 'cube').length;
+      $('parts').textContent = frame.geometry.filter(g => g[2] === 'a' || g[2] === 'b').length;
       $('motors').textContent = frame.motors;
       $('targetHint').hidden = !frame.light;
       $('message').hidden = true;
@@ -130,7 +130,10 @@ let uploadedOpponent;
 async function load() {
   const version = ++revision;
   const task = $('task').value;
-  const contest = task === 'walking_cube';
+  const chase = task === 'walking_predator_prey';
+  const contest = task === 'walking_cube' || chase;
+  document.querySelector('label[for=opponent]').textContent = chase ? 'Prey (blue)' : 'Opponent';
+  $('opponent').options[0].text = chase && source?.run ? 'Same generation' : 'Mirror match';
   $('versus').hidden = !contest;
   dt = elapsed = 0;
   stepOnce = false;
