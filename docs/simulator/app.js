@@ -192,6 +192,14 @@ if (native) {
   $('docs').hidden = true;
 }
 const clearRun = experiments(native,select,fail,previewFrame);
+const panelToggle = $('panelToggle');
+panelToggle.onclick = () => {
+  const panel = $('sidebar');
+  panel.inert = !panel.inert;
+  panelToggle.setAttribute('aria-expanded', !panel.inert);
+  panelToggle.title = panel.inert ? 'Show creatures and settings' : 'Hide creatures and settings';
+  panelToggle.setAttribute('aria-label', panelToggle.title);
+};
 $('task').onchange = () => {
   $('watch').checked = false;
   load();

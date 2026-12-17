@@ -16,7 +16,11 @@
   <a id="docs" href="../">Docs ↗</a>
 </header>
 <main>
-  <aside>
+  <button id="panelToggle" aria-controls="sidebar" aria-expanded="true" aria-label="Hide creatures and settings" title="Hide creatures and settings">
+    <span>Creatures and settings</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+  </button>
+  <aside id="sidebar" aria-label="Creatures and settings">
     <section id="runs" aria-label="Runs">
       <div class="row">
         <div class="search">
