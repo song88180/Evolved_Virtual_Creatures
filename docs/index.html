@@ -234,12 +234,26 @@ conda run -n mujoco --no-capture-output evc3d view --task walking_x --mp4 walker
               <h3>Predator and prey</h3>
               <p>
                 <code>walking_predator_prey</code> pairs an orange predator and a blue prey in an
-                8 m square arena. Each eye senses the other walker's center of mass through the
+                8 m square arena with a 1 m gap along X between their surfaces. By default
+                both populations begin as single cubes without eyes or motors. Each new
+                offspring gets 1–5 mutations, which can add limbs, motors or eyes. Each
+                body part costs 0.001 fitness. Each eye senses the other walker's center of mass through the
                 existing intensity, azimuth and elevation signals. The predator earns 75% of
                 its match score from time touching the prey and 25% from proximity over the
                 episode. The prey earns the remaining share of one point. Each can earn up
                 to 0.05 extra for effective pursuit or escape compared with staying still.
                 Both pay for their own motor effort at ten times the cube contest rate.
+              </p>
+              <p>
+                During evolution, <code>--paired-chase-weight 0</code> plays each opponent
+                twice. The prey starts ahead in one chase and behind in the other. Both
+                walkers face the same way in both trials. A positive weight adds a movement
+                bonus for changing travel toward the prey or away from the predator.
+                The bonus equals the weight times <code>tanh((dx1 - dx2) / 2)</code>,
+                where each <code>dx</code> is that walker's final X displacement in meters.
+                Identical displacements earn zero. Collisions can also change displacement,
+                so check whether muting the eyes hurts performance. The default, evaluation
+                command and viewer each use a single chase.
               </p>
               <p>
                 Try <code>evc3d evolve --task walking_predator_prey --population-size 16 --elite-count 2 --output-dir runs/chase</code>.

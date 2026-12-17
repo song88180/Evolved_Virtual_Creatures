@@ -132,6 +132,9 @@ def _load(root, message):
         genotype = _checkpoint(directory, key)
         if config["task"] == task:
             args = argparse.Namespace(**config)
+            # Older chase runs serialized the original 0.75 m default as null.
+            if task == "walking_predator_prey" and config.get("start_gap") is None:
+                args.start_gap = 0.75
             if type(key) is int:
                 generation = key
             elif rows := _metrics(directory):

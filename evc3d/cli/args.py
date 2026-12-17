@@ -49,7 +49,7 @@ def add_genotype_argument(parser: argparse.ArgumentParser, help: str) -> None:
         default=DEFAULT_GENOTYPE_PATH,
         help=(
             f"{help} (default: examples/example_genotype.json, "
-            "examples/chaser_eye_graph.json for walking_predator_prey)"
+            "examples/single_cube_graph.json for walking_predator_prey)"
         ),
     )
 
@@ -359,6 +359,12 @@ def add_contest_arguments(
     )
     if include_opponents:
         group.add_argument(
+            "--paired-chase-weight", type=float,
+            help="For walking_predator_prey, play each opponent from both sides "
+                 "and weight the change in travel toward prey or away from predators. "
+                 "Zero plays both sides without the bonus. Omit for a single chase.",
+        )
+        group.add_argument(
             "--opponents",
             type=int,
             default=None,
@@ -385,7 +391,7 @@ def add_contest_arguments(
         type=float,
         default=None,
         help=(
-            "Initial gap in meters between predator and prey along X (0.75), "
+            "Initial gap in meters between predator and prey along X (1.0), "
             "or from each creature to the cube's near face (2.5)."
         ),
     )
@@ -544,7 +550,7 @@ def validate_task_options(args: argparse.Namespace) -> None:
         raise ValueError(option_message(str(error))) from error
     if getattr(args, "genotype", None) is None:
         args.genotype = (
-            REPO_ROOT / "examples" / "chaser_eye_graph.json"
+            REPO_ROOT / "examples" / "single_cube_graph.json"
             if definition.rollout_policy.predator_prey else DEFAULT_GENOTYPE_PATH
         )
 

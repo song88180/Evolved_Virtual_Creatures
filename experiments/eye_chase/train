@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Run from the project root. Each output directory is a normal evc3d run.
+set -eu
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+variant=$1
+seed=$2
+workers=${3:-6}
+run_name=${variant}_${seed}
+options=()
+opponents=2
+population=8
+elites=1
+gap=0.75
+genotype=examples/chaser_eye_graph.json
+case "$variant" in
+    cube)
+        opponents=1
+        population=100
+        elites=5
+        run_name=cube_${population}_${seed}
+        gap=1
+        genotype=examples/single_cube_graph.json
+        options=(--initial-mutations 0 --min-mutations 1 --max-mutations 5
+                 --body-count-weight 0.001 --max-body-count 14
+                 --paired-chase-weight 1 --eye-evolution) ;;
+    standard) ;;
+    free) options=(--body-count-weight 0) ;;
+    paired|response)
+        opponents=1
+        weight=0
+        if [ "$variant" = response ]; then weight=0.25; fi
+        options=(--body-count-weight 0 --paired-chase-weight "$weight") ;;
+    bearing|strong|raw|close|stock)
+        opponents=1
+        options=(--body-count-weight 0 --max-body-count 14 --initial-mutations 1)
+        if [ "$variant" = bearing ]; then
+            options+=(--paired-chase-weight 0.25 --max-mutations 2)
+        else
+            elites=2
+            options+=(--paired-chase-weight 1 --max-mutations 1)
+        fi
+        if [ "$variant" = close ] || [ "$variant" = stock ]; then
+            gap=0.35
+            options+=(--disallow-topology-mutations)
+        fi
+        if [ "$variant" != raw ] && [ "$variant" != stock ]; then
+            genotype=experiments/eye_chase/predator.json
+            options+=(--prey-genotype experiments/eye_chase/prey.json)
+        fi ;;
+    *) echo "Unknown variant $variant" >&2; exit 2 ;;
+esac
+output=runs/eye_chase/$run_name
+[ ! -e "$output" ] || { echo "Already exists: $output" >&2; exit 1; }
+exec conda run -n mujoco --no-capture-output python -u -m evc3d evolve \
+    --task walking_predator_prey --seed "$seed" --threads "$workers" \
+    --genotype "$genotype" --start-gap "$gap" \
+    --population-size "$population" --elite-count "$elites" --tournament-size 3 --opponents "$opponents" \
+    --generations 300 --episode-seconds 3 --physics-substeps 2 \
+    --title "eye_chase_${run_name}" --output-dir "$output" "${options[@]}"

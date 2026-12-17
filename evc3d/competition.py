@@ -8,7 +8,8 @@ This is the "random pairing" pattern of Sims (1994), which costs
 ``opponents * N / 2`` matches for ``N`` creatures.
 
 For predator and prey the first half of the population are predators and
-the second half prey. Only opposite roles meet, always predator first.
+the second half prey. Only opposite roles meet. A paired chase plays
+twice per opponent, exchanging starting positions in the second trial.
 Symmetric contests shuffle the creatures and pair neighbors, so each plays
 once per round (with an odd count, one creature plays twice) and the
 starting sides are drawn at random. The pairing is seeded by
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import random
 from concurrent.futures import Executor
+from dataclasses import replace
 from itertools import repeat
 
 from .evaluation import average_results, check_buildable
@@ -158,7 +160,42 @@ def _play_match(
 ) -> tuple:
     """One match, returning the task failure result for both if simulation raises."""
     try:
+        if getattr(definition.config, "paired_chase_weight", None) is not None:
+            return _paired_chase(genotype_a, genotype_b, definition)
         return evaluate_match(genotype_a, genotype_b, definition)
     except Exception as error:
         failed = definition.failed_task_callback(definition.config, str(error))
         return failed, failed
+
+
+def _paired_chase(predator, prey, definition):
+    """Swap starting sides while preserving roles, orientations and eye signals."""
+    def swap(metrics):
+        # Match labels the creature on the left as the pursuer. Its distance
+        # gain measures closure, which has the opposite sign for escape.
+        return dict(
+            metrics, predator=not metrics["predator"],
+            mean_distance_gain=-metrics["mean_distance_gain"],
+        )
+
+    def reverse_roles(config, own, other):
+        return definition.fitness_callback(config, swap(own), swap(other))
+
+    normal = evaluate_match(predator, prey, definition)
+    reversed_task = replace(definition, fitness_callback=reverse_roles)
+    reverse = evaluate_match(prey, predator, reversed_task)[::-1]
+    return tuple(
+        _combine_chases(a, b, definition.config.paired_chase_weight)
+        for a, b in zip(normal, reverse)
+    )
+
+
+def _combine_chases(a, b, weight):
+    from .evolution_tasks.walking_predator_prey import _score_response
+
+    for result in (a, b):
+        if result is not None and (result.build_failed or result.disqualified):
+            return result
+    if a is None or b is None:
+        return None
+    return _score_response(average_results([a, b]), a.forward_distance, b.forward_distance, weight)

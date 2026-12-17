@@ -1,6 +1,7 @@
 """Two-role walking matches, coevolution, and replay."""
 
 import json
+import math
 import random
 from concurrent.futures import ThreadPoolExecutor
 
@@ -32,6 +33,8 @@ def _boxes(**options):
 @pytest.mark.parametrize("options", [
     {"arena_size": 0.0}, {"start_gap": -1}, {"arena_size": 2, "start_gap": 2},
     {"energy_weight": -1}, {"energy_weight": float("nan")}, {"opponents": 0},
+    {"paired_chase_weight": -1}, {"paired_chase_weight": float("nan")},
+    {"paired_chase_weight": float("inf")},
 ])
 def test_invalid_settings(options):
     with pytest.raises(ValueError):
@@ -147,11 +150,40 @@ def test_pairing_is_cross_role_balanced_and_reproducible():
     assert all(sum(i in pair for pair in pairs) == 3 for i in range(10))
 
 
-def test_failed_opponent_is_replaced_from_its_role():
+@pytest.mark.parametrize("weight", [None, 0, .25])
+def test_paired_chase_swaps_positions_and_preserves_each_role(weight):
+    walker, box = map(load_genotype_from_json, (WALKER, BOX))
+    definition = make_definition(TASK, opponents=1, episode_seconds=.7,
+                                 pairing_seed=42, paired_chase_weight=weight)
+    normal = evaluate_match(walker, box, definition)
+    with ThreadPoolExecutor(2) as pool:
+        actual = evaluate_contest([walker, box], definition, pool)
+    if weight is None:
+        assert tuple(actual) == normal
+        return
+    reverse = build_match((box, walker), definition)
+    assert not reverse.start()
+    prey, predator = reverse.run().metrics
+    for metrics, is_predator in [(predator, True), (prey, False)]:
+        metrics.update(predator=is_predator, mean_distance_gain=-metrics["mean_distance_gain"])
+    for result, first, own, other in zip(actual, normal, (predator, prey), (prey, predator)):
+        second = definition.fitness_callback(definition.config, own, other)
+        bonus = weight * math.tanh((first.forward_distance - second.forward_distance) / 2)
+        assert result.fitness == pytest.approx((first.fitness + second.fitness) / 2 + bonus)
+        assert result.mean_distance_gain == pytest.approx(
+            (first.mean_distance_gain + second.mean_distance_gain) / 2)
+        assert result.control_energy == pytest.approx(
+            (first.control_energy + second.control_energy) / 2)
+    assert actual[0].match_score + actual[1].match_score == pytest.approx(1)
+
+
+@pytest.mark.parametrize("weight", [None, 0.25])
+def test_failed_opponent_is_replaced_from_its_role(weight):
     box = load_genotype_from_json(BOX)
     too_long = load_genotype_from_json(BOX)
     too_long.nodes["body"].size = (1.5, .1, .1)
-    definition = make_definition(TASK, arena_size=3, opponents=1, episode_seconds=.1)
+    definition = make_definition(TASK, arena_size=3, opponents=1, episode_seconds=.1,
+                                 paired_chase_weight=weight)
     assert evaluate_match(box, too_long, definition)[0] is None
     with ThreadPoolExecutor(2) as executor:
         results = evaluate_contest([box, box, box, too_long], definition, executor)
@@ -162,12 +194,36 @@ def test_failed_opponent_is_replaced_from_its_role():
     assert results[0].match_score == results[1].match_score < results[2].match_score
 
 
+def test_chase_defaults_start_with_unmutated_cubes():
+    args = cli.parse_args(["evolve", "--task", TASK])
+    assert args.initial_mutations == 0
+    assert (args.min_mutations, args.max_mutations) == (1, 5)
+    assert args.eye_evolution and not args.disallow_topology_mutations
+    assert args.prey_genotype is None
+    cube = load_genotype_from_json(args.genotype)
+    assert cube.control_mode == "graph"
+    assert not cube.connections and len(cube.nodes) == 1
+    root = cube.nodes[cube.root]
+    assert root.shape == "box" and len(set(root.size)) == 1
+    definition = make_definition(TASK)
+    assert definition.config.body_count_weight == pytest.approx(.001)
+    assert args.start_gap == definition.config.start_gap == 1
+    match = build_match((cube, cube), definition)
+    assert not match.start()
+    a, b = match.contestants
+    assert not a.builder.eyes and not b.builder.eyes and match.model.nu == 0
+    centers = match.data.xpos[b.root_body_id, 0] - match.data.xpos[a.root_body_id, 0]
+    assert centers - 2 * root.size[0] == pytest.approx(1)
+
+
 def test_coevolution_keeps_roles_separate_and_replays_both(tmp_path, capsys):
     run = tmp_path / "chase"
     cli.main([
-        "evolve", "--task", TASK, "--prey-genotype", BOX, "--population-size", "2",
+        "evolve", "--task", TASK, "--genotype", WALKER, "--prey-genotype", BOX,
+        "--population-size", "2",
         "--elite-count", "1", "--opponents", "1", "--generations", "1",
         "--threads", "2", "--seed", "11", "--episode-seconds", ".1",
+        "--paired-chase-weight", "0.25",
         "--initial-mutations", "0", "--max-mutations", "0", "--min-mutations", "0",
         "--arena-size", "6", "--energy-weight", "0.000002", "--output-dir", str(run),
     ])
@@ -181,17 +237,25 @@ def test_coevolution_keeps_roles_separate_and_replays_both(tmp_path, capsys):
         )
     scene = _load(tmp_path, dict(source=dict(run="chase", key=1), task=TASK))
     assert scene.definition.config.arena_size == 6
+    assert scene.definition.config.start_gap == 1
+    assert scene.definition.config.paired_chase_weight == .25
     assert sum(item[2] == "b" for item in scene.initial()["geometry"]) == 1
     cli.main(["evaluate", "--task", TASK, "--genotype", str(run / "best_genotype.json"),
               "--opponent", str(run / "prey/best_genotype.json"), "--episode-seconds", ".1"])
     output = capsys.readouterr().out
     assert "Predator fitness:" in output and "Prey fitness:" in output
     assert "Contact seconds:" in output and "Mean separation (m):" in output
+    config = run / "config.json"
+    settings = json.loads(config.read_text())
+    settings["start_gap"] = None
+    config.write_text(json.dumps(settings))
+    legacy = _load(tmp_path, dict(source=dict(run="chase", key=1), task=TASK))
+    assert legacy.definition.config.start_gap == .75
 
 
 def test_build_writes_the_arena_and_settled_pose(tmp_path):
     path = tmp_path / "pair.xml"
-    cli.main(["build", "--task", TASK, "--opponent", BOX, "--start-gap", ".4",
+    cli.main(["build", "--task", TASK, "--genotype", WALKER, "--opponent", BOX, "--start-gap", ".4",
               "--arena-size", "5", "--output", str(path)])
     model = mujoco.MjModel.from_xml_path(str(path))
     scene = prepare_scene(load_genotype_from_json(WALKER),

@@ -1495,7 +1495,7 @@
         "Purpose": "Add the contest option group (arena size, cube, start gap, control factor, idle stop and optionally --opponents); ignored by non-contest tasks.",
         "Parameters": {
           "parser": {"Type": "argparse.ArgumentParser", "Default": "required", "Description": "Subcommand parser."},
-          "include_opponents": {"Type": "bool", "Default": "True", "Description": "Add --opponents, the matches each creature plays per generation (evolve)."}
+          "include_opponents": {"Type": "bool", "Default": "True", "Description": "Add --opponents and --paired-chase-weight for evolution."}
         },
         "Returns": {"Type": "None", "Description": "Nothing."},
         "Raises": []
@@ -5150,7 +5150,7 @@
       },
       "evaluate_contest": {
         "Signature": "evaluate_contest(population: 'list[Genotype]', definition: 'TaskDefinition', executor: 'Executor') -> 'list[EvaluationResult]'",
-        "Purpose": "Score every genotype from its matches, preserving order. For walking_predator_prey use equal halves, predators first.",
+        "Purpose": "Score every genotype from its matches, preserving order. For walking_predator_prey use equal halves, predators first. Setting paired_chase_weight plays each opponent twice with starting positions exchanged and adds the weighted response to the mean movement bonus and fitness.",
         "Parameters": {
           "population": {"Type": "list[Genotype]", "Default": "required", "Description": "Genotypes of one generation."},
           "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Contest task definition."},

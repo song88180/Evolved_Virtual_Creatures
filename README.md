@@ -241,9 +241,9 @@ The available locomotion tasks are:
 
 Train two populations in a square arena with an 8 m side length. Each match
 pairs one orange predator with one blue prey. Both start facing +X, with the
-predator behind the prey and a 0.75 m gap between their surfaces along X.
-The lateral offset changes each generation so the predator sees the prey at
-different bearings. Use `--arena-size` and `--start-gap` to change the layout.
+predator behind the prey and a 1 m gap between their surfaces along X.
+The lateral offset changes each generation. Use `--arena-size` and
+`--start-gap` to change the layout.
 
 ```bash
 evc3d evolve --task walking_predator_prey --population-size 16 --elite-count 2 \
@@ -254,11 +254,16 @@ evc3d view --task walking_predator_prey --genotype runs/chase/best_genotype.json
   --opponent runs/chase/prey/best_genotype.json
 ```
 
-Population size and elite count apply **per role**. Both pools start from
-`examples/chaser_eye_graph.json` unless you supply `--genotype` for the
-predator and optionally `--prey-genotype` for the prey. Each eye treats the
-opponent's center of mass as a moving light, reporting intensity, azimuth and
-elevation in the eye's local frame. Eyes sense in every direction through
+Population size and elite count apply **per role**. By default every member
+of both pools starts as a single cube with no eyes, limbs or motors
+(`examples/single_cube_graph.json`). Generation zero has no mutations.
+Each non-elite offspring gets 1–5 mutations. Topology and eye mutations are
+enabled, and each body part costs 0.001 fitness. To start with an eyed walker,
+use `--genotype examples/chaser_eye_graph.json`. Supply `--prey-genotype` to
+use a separate prey seed. Custom seeds default to three initial mutations.
+
+Each eye treats the opponent's center of mass as a moving light, reporting
+intensity, azimuth and elevation in the eye's local frame. Eyes sense in every direction through
 other parts. Graph and neural controllers can evolve how they use these
 signals. Sine controllers run open loop.
 

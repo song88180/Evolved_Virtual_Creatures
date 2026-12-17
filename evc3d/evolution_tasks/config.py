@@ -132,6 +132,7 @@ CONFIG_FIELD_OPTIONS = (
     "stall_grace_seconds",
     "stall_window_seconds",
     "arena_size",
+    "paired_chase_weight",
     "energy_weight",
     "cube_size",
     "cube_density",

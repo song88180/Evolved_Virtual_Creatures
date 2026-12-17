@@ -169,8 +169,9 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     group.add_argument(
         "--initial-mutations",
         type=int,
-        default=3,
-        help="Mutations used to seed initial variants around the input genotype.",
+        default=None,
+        help="Mutations used to seed initial variants around the input genotype. "
+             "(default: 0 for the default predator and prey cubes, 3 otherwise)",
     )
     group.add_argument(
         "--verify-top",
@@ -282,9 +283,18 @@ def validate(args: argparse.Namespace) -> None:
         raise ValueError("--tournament-size must be at least 1")
     if args.min_mutations < 0 or args.max_mutations < args.min_mutations:
         raise ValueError("--max-mutations must be >= --min-mutations >= 0")
+    task = task_definition(args.task)
+    if args.initial_mutations is None:
+        default_cubes = (
+            task.rollout_policy.predator_prey
+            and args.genotype is None and args.prey_genotype is None
+        )
+        args.initial_mutations = 0 if default_cubes else 3
     if args.initial_mutations < 0:
         raise ValueError("--initial-mutations must be non-negative")
-    task = task_definition(args.task)
+    if task.rollout_policy.predator_prey and args.start_gap is None:
+        # Record the resolved spacing so future replays use this run's gap.
+        args.start_gap = task.config.start_gap
     if args.prey_genotype is not None and not task.rollout_policy.predator_prey:
         raise ValueError("--prey-genotype requires walking_predator_prey")
     if task.is_contest:

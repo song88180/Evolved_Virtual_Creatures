@@ -1,0 +1,91 @@
+{
+  "root": "body",
+  "global_control_freq": 1.0,
+  "control_mode": "graph",
+  "global_neurons": [
+    {
+      "name": "clock",
+      "function": "oscillate-wave",
+      "inputs": [
+        {"source": null, "weight": 9.0},
+        {"source": null, "weight": 0.0},
+        {"source": null, "weight": 0.0}
+      ]
+    },
+    {
+      "name": "bearing",
+      "function": "cos",
+      "inputs": [
+        {"source": "node:eye:lightaz", "weight": 3.141592653589793},
+        {"source": null, "weight": 0.0},
+        {"source": null, "weight": 0.0}
+      ]
+    }
+  ],
+  "nodes": {
+    "body": {
+      "size": [0.25, 0.15, 0.1],
+      "joint_type": "free",
+      "recursive_limit": 1,
+      "child_connections": ["leg_connection", "rear", "eye_connection"],
+      "shape": "box"
+    },
+    "leg": {
+      "size": [0.12, 0.04, 0.04],
+      "joint_type": "hinge",
+      "recursive_limit": 1,
+      "child_connections": [],
+      "shape": "capsule",
+      "brain": {
+        "neurons": [
+          {
+            "name": "stride",
+            "function": "sum",
+            "inputs": [
+              {"source": "global:clock", "weight": 1.0},
+              {"source": "self:angle0", "weight": -0.5},
+              {"source": "global:bearing", "weight": -0.16}
+            ]
+          }
+        ],
+        "effectors": [{"source": "self:stride", "weight": 0.5}]
+      }
+    },
+    "eye": {
+      "size": [0.01, 0.01, 0.01],
+      "joint_type": "fixed",
+      "recursive_limit": 1,
+      "child_connections": [],
+      "shape": "sphere",
+      "part": "eye"
+    }
+  },
+  "connections": {
+    "leg_connection": {
+      "child": "leg",
+      "axis": [0.0, 1.0, 0.0],
+      "parent_face": "-z",
+      "surface_uv": [0.85, 0.8],
+      "symmetry": ["xz"],
+      "motor_enabled": true,
+      "motor_gear": 30.0,
+      "orientation": [0.0, 80.0, 0.0]
+    },
+    "rear": {
+      "child": "leg",
+      "axis": [0.0, 1.0, 0.0],
+      "parent_face": "-z",
+      "surface_uv": [-0.85, 0.8],
+      "symmetry": ["xz"],
+      "motor_enabled": true,
+      "motor_gear": 40.0,
+      "orientation": [0.0, 100.0, 0.0]
+    },
+    "eye_connection": {
+      "child": "eye",
+      "axis": [0.0, 1.0, 0.0],
+      "parent_face": "+x",
+      "motor_enabled": false
+    }
+  }
+}

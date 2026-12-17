@@ -143,10 +143,13 @@ def format_run_header(
     if hasattr(config, "target_seed"):
         lines.append(_row("Targets", _target_policy(args)))
     if hasattr(config, "pairing_seed"):
+        pair_count = f"{config.opponents} per creature"
+        if getattr(config, "paired_chase_weight", None) is not None:
+            pair_count = f"{config.opponents} opponent(s) per creature, two chases each"
         lines.append(
             _row(
                 "Matches",
-                f"{config.opponents} per creature, new pairing every generation; "
+                f"{pair_count}, new pairing every generation; "
                 "fitness is relative to the generation",
             )
         )

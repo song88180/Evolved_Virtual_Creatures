@@ -27,19 +27,24 @@ class WalkingPredatorPreyEvaluationConfig(WalkingConfig):
     """Arena dimensions in meters and the shared contest settling and pairing rules."""
 
     arena_size: float = 8.0
-    start_gap: float = 0.75
+    start_gap: float = 1.0
     energy_weight: float = 1e-6
     rest_speed: float = 0.1
     max_settle_seconds: float = 6.0
     max_settle_drift: float = 1.0
     opponents: int = DEFAULT_OPPONENTS
     pairing_seed: int = 0
+    # None plays one chase. Zero plays both starting sides without shaping.
+    paired_chase_weight: float | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
         _validate_match_settings(self)
         if self.arena_size <= self.start_gap:
             raise ValueError("arena_size must be greater than start_gap")
+        weight = self.paired_chase_weight
+        if weight is not None and (not math.isfinite(weight) or weight < 0):
+            raise ValueError("paired_chase_weight must be finite and non-negative")
 
 
 @dataclass(frozen=True)
@@ -83,6 +88,17 @@ def fitness_callback(config, metrics: dict, opponent_metrics: dict):
             movement_bonus=movement_bonus,
             energy_penalty=energy_penalty,
         ),
+    )
+
+
+def _score_response(mean, normal_dx, reverse_dx, weight):
+    # Both roles should travel toward +X in the first chase and -X in
+    # the second. Identical displacements cancel. Bound the reward for overshooting.
+    bonus = weight * math.tanh((normal_dx - reverse_dx) / 2)
+    return replace(
+        mean,
+        fitness=mean.fitness + bonus,
+        movement_bonus=mean.movement_bonus + bonus,
     )
 
 
