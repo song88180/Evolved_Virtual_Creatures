@@ -1,4 +1,7 @@
+import {thumbnail} from './viewport.js';
+
 const $ = id => document.getElementById(id);
+const byName = new Intl.Collator('en', {numeric:true});
 
 async function get(url) {
   const response = await fetch(url, {cache:'no-store'});
@@ -6,17 +9,104 @@ async function get(url) {
   return response.json();
 }
 
-export function experiments(select, report) {
-  let catalog = [], history, selectedRun, selected, pinned, request = 0;
+// A published file is a champion. A server run is a folder containing the
+// champion and, when available, its generation history.
+async function catalog(native) {
+  if (!native) {
+    const groups = await get('published-runs/index.json');
+    return groups.flatMap(({id, mode, task, champions}) => champions.map(entry => ({
+      ...entry, id:entry.file, folder:id, name:entry.file.split('/').pop().replace(/\.json$/i,''), mode, task
+    })));
+  }
+  const runs = await get('api/runs');
+  return runs.map(run => {
+    const parts = run.id.split('/');
+    const name = parts.pop();
+    return {...run, folder:parts.join('/') || '.', name:name === '.' ? 'Champion' : name};
+  });
+}
+
+export function experiments(native, select, report, previewFrame) {
+  const picker = $('collection'), list = $('champions');
+  const tasks = new Map(Array.from($('task').options, option => [option.value, option.text]));
+  let runs = [], history, active, selected, pinned, request = 0;
   const key = () => ['best','latest'].includes($('checkpoint').value)
     ? $('checkpoint').value : Number($('checkpoint').value);
-  function showRows() {
-    const filter = $('search').value.toLowerCase();
-    const runs = catalog.filter(r => (r.task+' '+r.id).toLowerCase().includes(filter));
-    $('run').replaceChildren(...runs.map(r => new Option(r.id,r.id)));
-    if (runs.some(r => r.id === selectedRun)) $('run').value = selectedRun;
-    else $('run').selectedIndex = -1;
-    if (!runs.length) $('run').append(new Option('No matching runs',''));
+
+  const previews = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting) continue;
+      previews.unobserve(target);
+      target.drawPreview();
+    }
+  }, {root:list, rootMargin:'80px'});
+
+  function row(run) {
+    if (run.button) return run.button;
+    const button = $('creature').content.firstElementChild.cloneNode(true);
+    const score = Number.isFinite(run.fitness) ? run.fitness.toFixed(4) : '—';
+    const task = tasks.get(run.task) || run.task;
+    button.querySelector('b').textContent = run.name;
+    button.querySelector('.score').textContent = score;
+    button.title = run.name
+      + (run.reached == null ? '' : ' · Targets reached '+(100*run.reached).toFixed(1)+'%');
+    function describe() {
+      const mode = run.mode ? ' · '+run.mode[0].toUpperCase()+run.mode.slice(1) : '';
+      button.querySelector('small').textContent = task+mode;
+      button.setAttribute('aria-label', run.name+', '+task+mode+', fitness '+score);
+    }
+    describe();
+    button.onclick = () => open(run);
+    const canvas = button.querySelector('canvas');
+    canvas.drawPreview = async () => {
+      try {
+        // Older servers omit mode and have no preview route. The simulator
+        // can still supply a first frame for the browser to render.
+        let frame = run.preview;
+        if (native && 'mode' in run) {
+          frame = await get('api/preview?run='+encodeURIComponent(run.id)).catch(() => null);
+        }
+        if (!frame) frame = await previewFrame(run);
+        if (!run.mode && frame.mode) {
+          run.mode = frame.mode;
+          describe();
+        }
+        thumbnail(canvas, frame);
+      } catch (error) {
+        console.warn('Could not render thumbnail for', run.name, error);
+        canvas.title = 'Preview unavailable';
+        canvas.classList.add('unavailable');
+      }
+    };
+    previews.observe(canvas);
+    run.button = button;
+    return button;
+  }
+
+  function highlight() {
+    for (const button of list.children) button.setAttribute('aria-pressed', button === active?.button);
+  }
+
+  // Search across folders, retaining the current folder when it still matches.
+  function filter(folder) {
+    const query = $('search').value.trim().toLowerCase();
+    const matches = runs.filter(run =>
+      [run.folder, run.name, run.mode, run.task, tasks.get(run.task)]
+        .join(' ').toLowerCase().includes(query));
+    const folders = [...new Set(matches.map(run => run.folder))].sort(byName.compare);
+    picker.replaceChildren(...folders.map(id => new Option(id === '.' ? 'Runs root' : id, id)));
+    picker.disabled = !folders.length;
+    if (folders.includes(folder)) picker.value = folder;
+    const visible = matches.filter(run => run.folder === picker.value);
+    visible.sort((a,b) => byName.compare(a.name, b.name));
+    list.replaceChildren(...visible.map(row));
+    list.scrollTop = 0;
+    highlight();
+    $('count').textContent = visible.length;
+    $('catalogStatus').hidden = !!visible.length;
+    $('catalogStatus').textContent = runs.length ? 'No matching creatures. Try a different search.'
+      : 'No runs found. Upload a genotype to begin.';
+    return visible;
   }
   function plot() {
     const canvas = $('plot'), ctx = canvas.getContext('2d');
@@ -68,17 +158,33 @@ export function experiments(select, report) {
     plot();
     const chosen = key(), i = history.checkpoints.indexOf(selected?.[0] ?? chosen);
     $('generation').value = i < 0 ? $('generation').max : i;
-    const name = selectedRun.split('/').pop() + ' · ' + ($('gen').textContent || chosen);
-    select({run:selectedRun,key:chosen},history.task,name);
+    const name = active.name + (selected ? ' · Gen '+selected[0] : '');
+    select({run:active.id,key:chosen},history.task,name);
   }
+
+  function clear(next = null) {
+    ++request;
+    active = next;
+    history = null;
+    $('watch').checked = false;
+    $('history').hidden = true;
+    highlight();
+  }
+
   async function open(run, polling=false) {
+    if (!polling) clear(run);
+    if (!native) {
+      select({published:run.file}, run.task, run.name);
+      return;
+    }
     const version = ++request;
     try {
-      const data = await get('api/history?run='+encodeURIComponent(run));
-      if (version !== request || $('runs').hidden || (polling && !$('watch').checked)) return;
+      const data = await get('api/history?run='+encodeURIComponent(run.id));
+      if (version !== request || (polling && !$('watch').checked)) return;
       if (polling && history?.updated === data.updated) return;
       history = data;
-      selectedRun = run;
+      $('history').hidden = !data.rows.length && !data.checkpoints.length;
+      $('chart').hidden = !data.rows.length;
       $('checkpoint').replaceChildren(new Option('Champion','best'),new Option('Latest generation','latest'),
         ...data.checkpoints.map(g => new Option('Generation '+g,g)));
       $('generation').max = Math.max(0,data.checkpoints.length-1);
@@ -87,33 +193,40 @@ export function experiments(select, report) {
       choose();
     } catch (e) { if (version === request) report(e.message); }
   }
+
   async function refresh() {
+    const version = request;
+    $('refresh').disabled = true;
     try {
-      catalog = await get('api/runs');
-      showRows();
-      if ($('runs').hidden) return;
-      if (!$('run').length || !$('run').options[0].value) {
-        report('No matching runs. Check the filter and --runs directory.');
-        return;
-      }
-      if (!$('run').value) $('run').selectedIndex = 0;
-      open($('run').value);
-    } catch (e) { report(e.message); }
+      runs = await catalog(native);
+      previews.disconnect();
+      const visible = filter(picker.value || runs[0]?.folder);
+      if (version !== request) return;
+      const next = visible.find(run => run.id === active?.id) || visible[0];
+      if (next) open(next);
+      else if (!runs.length && !active) report('No runs found. Upload a genotype to begin.');
+    } catch {
+      $('catalogStatus').hidden = false;
+      $('catalogStatus').textContent = 'Unable to load runs. Use Refresh to retry.';
+      if (!active && version === request) report('Unable to load runs. Refresh or upload a genotype.');
+    } finally {
+      $('refresh').disabled = false;
+    }
   }
-  $('search').oninput = showRows;
+  $('search').oninput = () => filter(picker.value || active?.folder || runs[0]?.folder);
+  picker.onchange = () => {
+    const [first] = filter(picker.value);
+    if (first) open(first);
+  };
   $('showMean').onchange = () => { if (history) plot(); };
   $('pin').onclick = () => {
     if (!history) return;
     if (pinned) pinned = null;
-    else if (selected) pinned = {run:selectedRun, task:history.task, generation:selected[0], score:selected[1]};
+    else if (selected) pinned = {run:active.id, task:history.task, generation:selected[0], score:selected[1]};
     $('pin').textContent = pinned ? 'Clear comparison' : 'Pin generation to compare';
     plot();
   };
   $('refresh').onclick = refresh;
-  $('run').onchange = () => {
-    $('watch').checked = false;
-    if ($('run').value) open($('run').value);
-  };
   $('checkpoint').onchange = () => {
     $('watch').checked = false;
     choose();
@@ -137,8 +250,9 @@ export function experiments(select, report) {
       choose();
     }
   };
-  setInterval(() => {
-    if (!document.hidden && !$('runs').hidden && $('watch').checked && selectedRun) open(selectedRun,true);
+  if (native) setInterval(() => {
+    if (!document.hidden && $('watch').checked && active) open(active,true);
   },5000);
-  return refresh;
+  refresh();
+  return clear;
 }

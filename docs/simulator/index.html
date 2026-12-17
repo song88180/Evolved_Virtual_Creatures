@@ -17,11 +17,51 @@
 </header>
 <main>
   <aside>
-    <div class="tabs"><button id="galleryTab" class="active">Gallery</button><button id="runsTab" hidden>Runs</button></div>
-    <section id="gallery"></section>
-    <section id="runs" hidden>
-      <div class="row"><input id="search" type="search" placeholder="Filter runs…" aria-label="Filter runs"><button id="refresh" title="Refresh runs" aria-label="Refresh runs">↻</button></div>
-      <select aria-label="Experiment" id="run" size="5"></select>
+    <section id="runs" aria-label="Runs">
+      <div class="row">
+        <div class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="search" type="search" placeholder="Search runs, tasks or controllers…" aria-label="Search runs">
+        </div>
+        <button id="refresh" title="Refresh runs" aria-label="Refresh runs"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/></svg></button>
+      </div>
+      <label for="collection">Collection</label>
+      <select id="collection" disabled></select>
+      <div class="list-heading"><span>Creatures <span id="count"></span></span><span>Fitness</span></div>
+      <small id="catalogStatus" role="status">Loading runs…</small>
+      <div id="champions" role="group" aria-label="Creatures"></div>
+      <template id="creature">
+        <button class="creature" aria-pressed="false">
+          <canvas width="144" height="108" aria-hidden="true"></canvas>
+          <span class="description">
+            <b></b>
+            <small></small>
+          </span>
+          <span class="score"></span>
+        </button>
+      </template>
+    </section>
+    <button id="upload" class="wide"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Upload genotype JSON</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <section class="settings">
+      <label for="task">Simulation task</label>
+      <select id="task">
+        <optgroup label="Swimming"><option value="swimming_target">Swim to light</option><option value="swimming_x">Swim forward</option><option value="swimming_away">Swim away</option></optgroup>
+        <optgroup label="Walking"><option value="walking_target">Walk to light</option><option value="walking_x">Walk forward</option><option value="walking_away">Walk away</option><option value="walking_jump">Jump</option><option value="walking_cube">Cube contest</option><option value="walking_predator_prey">Predator and prey</option></optgroup>
+        <optgroup label="Flying"><option value="flying_x">Fly forward</option><option value="flying_away">Fly away</option></optgroup>
+      </select>
+      <div id="versus" hidden>
+        <label for="opponent">Opponent</label>
+        <select id="opponent">
+          <option value="">Mirror match</option>
+          <option value="ray">Ribbon</option><option value="walker">Skipper</option>
+          <option value="star">Manta</option><option value="racer">Sprinter</option>
+          <option value="cube">Grappler</option>
+        </select>
+        <button id="other" class="wide">Load opponent JSON</button>
+      </div>
+    </section>
+    <section id="history" hidden>
       <label for="checkpoint">Checkpoint</label>
       <select id="checkpoint"></select>
       <input type="range" aria-label="Browse saved generations" id="generation" min="0" value="0" disabled>
@@ -34,21 +74,6 @@
         <button id="pin" class="wide">Pin generation to compare</button>
         <small id="comparison"></small>
         <small id="note"></small>
-      </div>
-    </section>
-    <button id="upload" class="wide"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Load genotype JSON</button>
-    <input type="file" id="file" accept=".json,application/json" hidden>
-    <section class="settings">
-      <label for="task">Simulation task</label>
-      <select id="task">
-        <optgroup label="Swimming"><option value="swimming_target">Swim to light</option><option value="swimming_x">Swim forward</option><option value="swimming_away">Swim away</option></optgroup>
-        <optgroup label="Walking"><option value="walking_target">Walk to light</option><option value="walking_x">Walk forward</option><option value="walking_away">Walk away</option><option value="walking_jump">Jump</option><option value="walking_cube">Cube contest</option><option value="walking_predator_prey">Predator and prey</option></optgroup>
-        <optgroup label="Flying"><option value="flying_x">Fly forward</option><option value="flying_away">Fly away</option></optgroup>
-      </select>
-      <div id="versus" hidden>
-        <label for="opponent">Opponent</label>
-        <select id="opponent"><option value="">Mirror match</option></select>
-        <button id="other" class="wide">Load opponent JSON</button>
       </div>
     </section>
   </aside>

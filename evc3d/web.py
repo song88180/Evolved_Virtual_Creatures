@@ -1,6 +1,7 @@
 """Read-only run catalog and per-connection simulation for evc3d serve."""
 
 import argparse
+from functools import lru_cache
 import json
 import math
 import os
@@ -10,6 +11,7 @@ import re
 from .cli.args import resolve_task_definition
 from .cli.evolve import _config_for_generation, _environment_for_generation, _verification_environment
 from .evolution_tasks import task_definition, task_names
+from .genes import CONTROL_MODES
 from .genotype_io import load_genotype_from_json
 from .web_scene import WebScene, _read_upload
 
@@ -30,6 +32,26 @@ def _config(directory):
     return config
 
 
+@lru_cache(maxsize=2048)
+def _controller(path, revision):
+    # The CLI's control_mode is usually null. Read the saved creature once per
+    # revision, without retaining its weights or archived genes in the catalog.
+    mode = json.loads(path.read_bytes())["control_mode"]
+    return mode if mode in CONTROL_MODES else None
+
+
+def _fitness(directory):
+    try:
+        metrics = json.loads(_inside(directory, "best_metrics.json").read_bytes())
+        score = metrics["fitness"]
+        if type(score) in (int, float) and math.isfinite(score):
+            return score
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        # A champion can be saved before its metrics are available.
+        pass
+    return None
+
+
 def _catalog(root):
     runs = []
     for path, dirs, files in os.walk(root):
@@ -40,10 +62,13 @@ def _catalog(root):
         try:
             config = _config(directory)
             updated = _inside(directory, "latest_best_genotype.json").stat().st_mtime
+            best = _inside(directory, "best_genotype.json")
+            info = best.stat()
+            mode = _controller(best, (info.st_mtime_ns, info.st_size))
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        runs.append(dict(id=str(directory.relative_to(root)), task=config["task"],
-                         updated=updated))
+        runs.append(dict(id=directory.relative_to(root).as_posix(), task=config["task"],
+                         mode=mode, fitness=_fitness(directory), updated=updated))
     return sorted(runs, key=lambda r: r["updated"], reverse=True)
 
 
@@ -85,6 +110,12 @@ def _checkpoint(directory, key):
     else:
         raise ValueError("Unknown checkpoint.")
     return load_genotype_from_json(_inside(directory, name))
+
+
+def _preview(directory):
+    # Use a neutral pose without settling, targets or contest opponents.
+    scene = WebScene(task_definition("swimming_x"), _checkpoint(directory, "best"))
+    return dict(geometry=scene.geometry, poses=scene.advance(0)["poses"])
 
 
 def _load(root, message):
@@ -157,6 +188,15 @@ def create_app(runs, host="127.0.0.1"):
             return _history(_inside(root, run))
         except (OSError, ValueError, TypeError, KeyError) as exc:
             raise HTTPException(404, "Run unavailable.") from exc
+
+    @app.get("/api/preview")
+    def preview(run: str):
+        try:
+            directory = _inside(root, run)
+            _config(directory)
+            return _preview(directory)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            raise HTTPException(404, "Preview unavailable.") from exc
 
     @app.websocket("/ws")
     async def simulate(socket: WebSocket):

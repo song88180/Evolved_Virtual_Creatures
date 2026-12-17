@@ -89,12 +89,16 @@ The server binds to loopback by default. It has no authentication or TLS.
 Only set `--host` to a LAN address on a trusted network. Anyone who can
 reach the server can see run names and metrics and run simulations.
 
-- **Gallery** includes five evolved specimens. You can also load a genotype
-  JSON file and choose any of the eleven tasks. A cube contest defaults to a
-  mirror match. Choose a second specimen or load another JSON as the opponent.
-- **Runs** searches the directory tree under `--runs` (default `runs/`).
-  Select a run, then choose a checkpoint or click its fitness plot to load the
-  nearest saved generation. Pin a generation to compare its best fitness with
+- **Search runs** by folder, creature name, task or controller. Choose a collection
+  and select a creature by its thumbnail, name and saved fitness. The server
+  groups runs under `--runs` (default `runs/`) by their parent folder. GitHub
+  Pages uses the same controls for published collections.
+- **Upload genotype JSON** opens a local file. Use **Simulation task** to
+  try any creature on a different task. A cube contest defaults to a mirror
+  match. Choose a preset or upload another JSON file as the opponent.
+- **Checkpoint** appears for runs with generation history. Choose a checkpoint
+  or click the fitness plot to load the nearest saved generation.
+  Pin a generation to compare its best fitness with
   another. Hide the population mean to see smaller changes in the best score.
   Follow latest champion checks for new results every five seconds.
 - **Controls** include pause, single step, restart, speed, camera tracking,
@@ -106,14 +110,14 @@ reach the server can see run names and metrics and run simulations.
   light stays at its current height. Orbit the camera to change the plane
   of movement for the swimming light.
 
-Each tab runs an independent simulation, paced by the browser. Native mode
+Each browser tab runs an independent simulation. Native mode
 uses Python MuJoCo on the host and sends poses to the browser over WebSocket.
 The plots show recorded evolution scores. A live session can continue beyond
 the scored episode and shows one target or opponent at a time. Run selections
 use recorded task overrides, generation schedules and champion verification
-settings with the current task defaults. Gallery specimens, uploads and switches to another task use four
-physics substeps per control step. Older files must be compatible with the
-current genotype loader.
+settings with the current task defaults. Published creatures, uploads and
+switches to another task use four physics substeps per control step.
+Older files must be compatible with the current genotype loader.
 
 The [static simulator](docs/simulator/) also runs on GitHub Pages alongside
 the documentation. It runs MuJoCo and the Python controllers in a browser

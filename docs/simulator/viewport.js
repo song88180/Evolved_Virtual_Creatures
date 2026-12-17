@@ -22,6 +22,76 @@ function shape([type, [x, y, z], , vertices, faces]) {
   }
 }
 
+function bodyMesh(spec) {
+  const [type,,role] = spec;
+  const color = role === 'wall' ? 0xa5d8ec : type === 2 ? 0x1f2938 : role === 'cube' ? 0xff465d :
+    role === 'b' ? 0x4ea6fc : 0xf58039;
+  const mesh = new T.Mesh(shape(spec), new T.MeshStandardMaterial({color, roughness:.4, metalness:.13}));
+  mesh.userData.role = role;
+  mesh.receiveShadow = mesh.castShadow = true;
+  return mesh;
+}
+
+const rotation = new T.Matrix4();
+function setPose(mesh, p) {
+  mesh.position.fromArray(p);
+  rotation.set(p[3],p[4],p[5],0, p[6],p[7],p[8],0, p[9],p[10],p[11],0, 0,0,0,1);
+  mesh.quaternion.setFromRotationMatrix(rotation);
+}
+
+function clearMeshes(group) {
+  for (const mesh of group.children) {
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  }
+  group.clear();
+}
+
+// Share one small WebGL context across the list. Fit each rotated silhouette
+// independently so even long, thin swimmers fill the thumbnail.
+let previewRenderer;
+export function thumbnail(canvas, frame) {
+  if (!previewRenderer) {
+    previewRenderer = new T.WebGLRenderer({antialias:true, alpha:true});
+    previewRenderer.setSize(canvas.width, canvas.height, false);
+  }
+  const scene = new T.Scene(), models = new T.Group();
+  const sun = new T.DirectionalLight(0xfff0d9, 3.2);
+  sun.position.set(-2,4,3);
+  scene.add(models, sun, new T.HemisphereLight(0xfffaff, 0x899ac2, 2));
+  const view = new T.Matrix4().lookAt(new T.Vector3(.48,-1,.72), new T.Vector3(), new T.Vector3(0,0,1));
+  models.quaternion.setFromRotationMatrix(view).invert();
+  try {
+    frame.geometry.forEach((spec,i) => {
+      const mesh = bodyMesh(spec);
+      setPose(mesh, frame.poses[i]);
+      models.add(mesh);
+    });
+    const bounds = new T.Box3().setFromObject(models, true);
+    const size = bounds.getSize(new T.Vector3());
+    const aspect = canvas.width / canvas.height;
+    const h = .56 * Math.max(size.y, size.x / aspect);
+    // Give long, hair-thin limbs a visible stroke at list scale. This only
+    // changes the thumbnail meshes, never the simulation or its viewport.
+    const stroke = 5*h / canvas.height;
+    for (const mesh of models.children) {
+      mesh.geometry.computeBoundingBox();
+      const part = mesh.geometry.boundingBox.getSize(new T.Vector3());
+      if (Math.max(part.x,part.y,part.z) < stroke) continue;
+      for (const axis of ['x','y','z']) {
+        if (part[axis] > 0 && part[axis] < stroke) mesh.scale[axis] = stroke / part[axis];
+      }
+    }
+    const camera = new T.OrthographicCamera(-h*aspect, h*aspect, h, -h, .01, size.z+2);
+    bounds.getCenter(camera.position);
+    camera.position.z = bounds.max.z+1;
+    previewRenderer.render(scene, camera);
+    canvas.getContext('2d').drawImage(previewRenderer.domElement, 0, 0);
+  } finally {
+    clearMeshes(models);
+  }
+}
+
 export function viewport(canvas) {
   const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -89,7 +159,6 @@ export function viewport(canvas) {
   scene.add(models, fill, sun, sun.target, rim, floor, grid, target);
 
   const center = new T.Vector3(), followAnchor = new T.Vector3();
-  const rotation = new T.Matrix4();
   let follow = true, walking = false, radius = 1;
   let roots, drag, pending;
 
@@ -126,12 +195,7 @@ export function viewport(canvas) {
     }
     target.visible = !!frame.light;
     if (frame.light) target.position.fromArray(frame.light);
-    frame.poses.forEach((p,i) => {
-      const obj = models.children[i];
-      obj.position.fromArray(p);
-      rotation.set(p[3],p[4],p[5],0, p[6],p[7],p[8],0, p[9],p[10],p[11],0, 0,0,0,1);
-      obj.quaternion.setFromRotationMatrix(rotation);
-    });
+    frame.poses.forEach((p,i) => setPose(models.children[i], p));
     if (frame.geometry) home();
     sun.target.position.copy(center);
     sun.position.set(2,-3,5).multiplyScalar(radius).add(center);
@@ -143,24 +207,12 @@ export function viewport(canvas) {
 
   function build(frame, task) {
     cancelDrag();
-    for (const mesh of models.children) {
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-    }
-    models.clear();
+    clearMeshes(models);
     walking = task.startsWith('walking');
     floor.visible = !task.startsWith('swimming');
     // Swimming also has a fixed reference plane, even without floor contacts.
     grid.position.z = floor.position.z = frame.floor;
-    for (const spec of frame.geometry) {
-      const [type,,role] = spec;
-      const color = role === 'wall' ? 0xa5d8ec : type === 2 ? 0x1f2938 : role === 'cube' ? 0xff465d :
-        role === 'b' ? 0x4ea6fc : 0xf58039;
-      const mesh = new T.Mesh(shape(spec), new T.MeshStandardMaterial({color, roughness:.4, metalness:.13}));
-      mesh.userData.role = role;
-      mesh.receiveShadow = mesh.castShadow = true;
-      models.add(mesh);
-    }
+    for (const spec of frame.geometry) models.add(bodyMesh(spec));
     update(frame);
   }
 

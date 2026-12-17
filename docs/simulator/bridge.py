@@ -148,7 +148,10 @@ from dataclasses import replace
 def dispatch(payload):
     global session
     message = json.loads(payload)
-    if message["action"] == "load":
+    if message["action"] == "preview":
+        preview = WebScene(task_definition("swimming_x"), _read_upload(message["source"]["genotype"]))
+        frame = preview.initial()
+    elif message["action"] == "load":
         task = replace(task_definition(message["task"]))
         task.environment = replace(task.environment, physics_substeps=4)
         opponent = message.get("opponent")
