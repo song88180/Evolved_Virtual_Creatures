@@ -58,15 +58,12 @@ When modifying tracked files in this project:
 
 1. Before editing, inspect `git status` and avoid overwriting user changes.
 2. After editing, do not commit automatically.
-3. At the end of the response, include:
-   - Proposed commit message for `git commit -m`.
-   - Ask whether to (1) commit, (2) keep changes uncommitted, (3) commit to a new branch, or (4) revert Codex's changes.
-4. If the user approves the commit:
-   - Run `git add` only for files changed for this task.
-   - Run `git commit -m "<proposed message>"`.
-5. If the user says to keep changes without committing:
-   - Leave the working tree as-is.
-6. If the user rejects the changes:
-   - Revert only Codex's changes from this task.
-   - Do not revert unrelated user changes.
+3. Unless the user already chose, end the response with a proposed `git commit -m` message. Ask whether to (1) commit here, (2) keep changes uncommitted, (3) commit in a new worktree on a new branch, or (4) revert Codex's changes.
+4. Treat a request to commit to a new branch as option 3.
+   - Use `git worktree add -b <branch> <path> <base>`. Default to a fresh sibling directory and the current `HEAD`. Leave the original checkout on its branch.
+   - If requested up front, work in the new worktree from the start. If edits already exist, copy only the approved changes, including relevant new files.
+   - After verifying the new commit contains the approved changes, remove only those changes from the original checkout and its index. Preserve unrelated edits, their staging, and any later changes. If verification fails, leave the originals intact. If any edits cannot be separated safely, leave them in place and explain why.
+   - After committing, report the worktree path, branch, commit hash, and any edits left in the original checkout.
+5. For either approved commit option, run `git add` in the chosen worktree and verify the staged diff includes only the approved changes. Run relevant checks and `git commit -m "<proposed message>"`.
+6. For option 2, leave the working tree as-is. For option 4, revert only Codex's changes from this task. Preserve unrelated user changes.
 7. Never push unless the user explicitly asks.
