@@ -1,5 +1,5 @@
 import {viewport} from './viewport.js';
-import {experiments, publishedRuns} from './experiments.js';
+import {experiments} from './experiments.js';
 
 const $ = id => document.getElementById(id);
 const native = document.documentElement.dataset.engine === 'native';
