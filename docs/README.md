@@ -40,24 +40,30 @@ and MIT license are under `simulator/vendor/`.
 
 ### Published runs
 
-On GitHub Pages, [Runs](simulator/#runs) shows the ten ranked champions in
-each of `top10_graph1` and `top10_neural`. Select a collection and a rank
-to load that swimmer. Fitness and target reach rates come from the saved
-evaluations. These collections contain no generation history or run config.
-Playback uses the **Swim to light** defaults with four physics substeps.
-The native server keeps its own Runs browser for local experiments.
+[Creature Lab](simulator/) opens directly to a searchable list. Choose a
+collection and select a creature, or use **Upload genotype JSON**. The browser
+draws thumbnails from MuJoCo geometry as rows come into view. If preview
+data is missing, the viewer loads the champion's starting pose separately
+so playback continues uninterrupted. Each row shows the creature name,
+saved fitness, task and controller. **Simulation task** changes playback
+without changing the recorded score.
+
+GitHub Pages includes the ten ranked champions in each of `top10_graph1` and
+`top10_neural`. Playback uses **Swim to light** with four physics substeps.
+The native server groups local runs by parent directory and uses the run
+folder as the creature name. Runs with generation history also
+have a checkpoint selector and a fitness plot.
 
 To regenerate the catalog from these two folders under `runs/`, use
 `conda run -n mujoco --no-capture-output python tools/export_web_runs.py`.
 Review `docs/simulator/published-runs/` before publishing. The export includes
-only active genotypes and the ranking data. Keep the original runs, XML
+active genotypes, preview geometry, poses and ranking data. Keep the original runs, XML
 and videos outside the site.
 
-### Gallery
+### Opponent presets
 
-The gallery uses copies of five local champions with archived genes removed.
-The thumbnails are rendered from their actual MuJoCo geometry. Publishing
-the gallery shares these active genotypes.
+Contest tasks offer five opponent presets under `simulator/gallery/`.
+Publishing the site shares these active genotypes with archived genes removed.
 
 | Display name | File stem | Original run under `runs/` |
 | --- | --- | --- |

@@ -90,11 +90,12 @@ class EyeReader:
     """Reads every eye's light signals (``evc3d.light``) from a running model.
 
     ``read`` returns ``3 * len(eyes)`` values in build order: each eye's
-    intensity, azimuth and elevation. Without a ``light_source`` site in the
-    model every value is 0.
+    intensity, azimuth and elevation. A pursuit match supplies the other
+    creature's center of mass in place of the light site.
     """
 
     def __init__(self, model: mujoco.MjModel, eyes: list[EyeSpec]):
+        self.opponent_root_id: int | None = None
         self.source_id = mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_SITE, LIGHT_SOURCE_SITE
         )
@@ -107,10 +108,13 @@ class EyeReader:
         self.values = np.zeros(LIGHT_SIGNALS_PER_EYE * len(self.eyes))
 
     def read(self, model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
-        if self.source_id < 0:
+        if self.opponent_root_id is not None:
+            source = data.subtree_com[self.opponent_root_id]
+        elif self.source_id >= 0:
+            source = data.site_xpos[self.source_id]
+        else:
             self.values[:] = 0.0
             return self.values
-        source = data.site_xpos[self.source_id]
         for index, (body_id, determinant) in enumerate(self.eyes):
             start = LIGHT_SIGNALS_PER_EYE * index
             self.values[start:start + LIGHT_SIGNALS_PER_EYE] = eye_reading(
@@ -404,6 +408,7 @@ class BrainRuntime:
         self._angle_sensors: list[tuple[int, int, int, bool]] = []
         # (slot, eye body id, channel index, reflection determinant)
         self._light_sensors: list[tuple[int, int, int, float]] = []
+        self.opponent_root_id: int | None = None
         self._light_source_id = mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_SITE, LIGHT_SOURCE_SITE
         )
@@ -511,11 +516,14 @@ class BrainRuntime:
 
     def _read_light_sensors(self, data: mujoco.MjData) -> None:
         signals = self.signals
-        if self._light_source_id < 0:
+        if self.opponent_root_id is not None:
+            source = data.subtree_com[self.opponent_root_id]
+        elif self._light_source_id >= 0:
+            source = data.site_xpos[self._light_source_id]
+        else:
             for slot, *_ in self._light_sensors:
                 signals[slot] = 0.0
             return
-        source = data.site_xpos[self._light_source_id]
         readings: dict[int, tuple[float, float, float]] = {}
         for slot, body_id, channel, determinant in self._light_sensors:
             reading = readings.get(body_id)

@@ -304,6 +304,8 @@ def genotype_to_dict(genotype: Genotype) -> Dict[str, Any]:
 def _gene_to_dict(gene: NodeGene | ConnectionGene) -> Dict[str, Any]:
     data = asdict(gene)
     data.pop("name")
+    if data.get("mesh", ()) is None:
+        data.pop("mesh")  # only mesh shapes carry one
     for field_name in list(data):
         if field_name.startswith("_"):
             data.pop(field_name)

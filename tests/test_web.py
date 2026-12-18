@@ -8,7 +8,7 @@ import pytest
 
 from evc3d.cli import parse_args
 from evc3d.evolution_tasks import task_definition, task_names
-from evc3d.web import _catalog, _history, _load
+from evc3d.web import _catalog, _history, _load, _preview
 from evc3d.web_scene import WebScene, _read_upload
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +27,8 @@ def test_scene_for_all_tasks(task, tmp_path):
     genotype = json.loads((GALLERY / "ray.json").read_text())
     if task == "walking_cube":
         genotype = json.loads((GALLERY / "cube.json").read_text())
+    elif task == "walking_predator_prey":
+        genotype = json.loads((ROOT / "examples" / "chaser_eye_graph.json").read_text())
     elif task == "walking_jump":
         # The swimming ray keeps moving throughout the settling timeout.
         genotype = json.loads((ROOT / "examples" / "jumper_sine.json").read_text())
@@ -35,6 +37,8 @@ def test_scene_for_all_tasks(task, tmp_path):
     assert len(initial["geometry"]) == len(initial["poses"]) > 0
     if task == "walking_cube":
         assert {item[2] for item in initial["geometry"]} == {"a", "b", "cube"}
+    if task == "walking_predator_prey":
+        assert {item[2] for item in initial["geometry"]} == {"a", "b", "wall"}
     if task.endswith("_target"):
         assert session.advance(0, [2, 1, 3])["light"] == [2, 1, 3]
     else:
@@ -125,12 +129,38 @@ def test_nested_runs_and_incomplete_metrics(tmp_path):
     assert task_definition("walking_x").environment.physics_substeps == 1
 
 
+def test_catalog_champion_and_preview_without_history(tmp_path):
+    directory = tmp_path / "group" / "rank01_seed113"
+    directory.mkdir(parents=True)
+    (directory / "config.json").write_text('{"task":"swimming_target","control_mode":null}')
+    best = directory / "best_genotype.json"
+    best.write_bytes((GALLERY / "ray.json").read_bytes())
+    (directory / "latest_best_genotype.json").symlink_to(best.name)
+    metrics = directory / "best_metrics.json"
+    metrics.write_text('{"fitness":0.0}')
+    run, = _catalog(tmp_path)
+    assert run["id"] == "group/rank01_seed113"
+    assert (run["mode"], run["fitness"]) == ("graph", 0.0)
+    frame = _load(tmp_path, dict(task=run["task"], source=dict(run=run["id"], key="best"))).initial()
+    assert _preview(directory) == dict(geometry=frame["geometry"], poses=frame["poses"])
+
+    # Refresh picks up an updated champion even while the metrics are being written.
+    best.write_bytes((GALLERY / "racer.json").read_bytes())
+    metrics.write_text('{"fitness":')
+    updated, = _catalog(tmp_path)
+    assert updated["mode"] == "neural" and updated["fitness"] is None
+    metrics.write_text('{"fitness":-1.25}')
+    assert _catalog(tmp_path)[0]["fitness"] == -1.25
+
+
 def test_run_paths_are_confined(tmp_path):
     root = tmp_path / "runs"
     root.mkdir()
     (root / "link").symlink_to(tmp_path, target_is_directory=True)
     (root / "config.json").write_text('{"task":"walking_x"}')
     (root / "best_genotype.json").symlink_to(tmp_path / "outside")
+    with pytest.raises(ValueError, match="Invalid run path"):
+        _preview(root)
     for path in ("../", "link", str(tmp_path), "."):
         with pytest.raises(ValueError, match="Invalid run path"):
             _load(root, dict(task="walking_x", source=dict(run=path, key="best")))
@@ -154,7 +184,9 @@ def test_published_swimmers(tmp_path):
             genotype = json.loads(path.read_text())
             assert "archived_nodes" not in genotype and "archived_connections" not in genotype
             session = _load(tmp_path, dict(task=group["task"], source=dict(genotype=genotype)))
-            assert session.initial()["mode"] == group["mode"]
+            frame = session.initial()
+            assert frame["mode"] == group["mode"]
+            assert entry["preview"] == dict(geometry=frame["geometry"], poses=frame["poses"])
             assert session.advance(1)["time"] > 0
     assert {path for path in root.rglob("*") if path.is_file()} == expected
 

@@ -19,6 +19,28 @@ class MutationSettings:
     MIN_CONTROL_AMP_MUTATION_STD: ClassVar[float] = 0.01
     MIN_GLOBAL_CONTROL_FREQ_MUTATION_STD: ClassVar[float] = 0.01
     MIN_PHASE_MUTATION_STD: ClassVar[float] = 0.05
+    # Mesh body parts (evc3d.mutation.mesh). Each mesh part gets this many
+    # entries in the mutable-parameter pool, as many as its size gene.
+    MESH_MUTATION_PATHS: ClassVar[int] = 3
+    # Radial meshes: operator weights (nudge, bulge, smooth, jitter); radii are
+    # fractions of the size box.
+    RADIAL_MESH_OPERATOR_WEIGHTS: ClassVar[Tuple[float, ...]] = (0.3, 0.4, 0.15, 0.15)
+    RADIAL_NUDGE_STD: ClassVar[float] = 0.15
+    RADIAL_BULGE_STD: ClassVar[float] = 0.25
+    RADIAL_BULGE_WIDTH_RANGE: ClassVar[Tuple[float, float]] = (0.3, 0.9)  # radians
+    RADIAL_SMOOTH_BLEND: ClassVar[float] = 0.5
+    RADIAL_JITTER_STD: ClassVar[float] = 0.05
+    # Hull meshes: operator weights (move, add, remove), point steps in the
+    # unit cube, and tries before giving up on a step that flattens the hull.
+    HULL_MESH_OPERATOR_WEIGHTS: ClassVar[Tuple[float, ...]] = (0.6, 0.2, 0.2)
+    HULL_MOVE_STD: ClassVar[float] = 0.2
+    HULL_ADD_STD: ClassVar[float] = 0.3
+    HULL_MESH_ATTEMPTS: ClassVar[int] = 10
+    # Superquadrics: exponents mutate multiplicatively (log-normal).
+    SUPERQUADRIC_EXPONENT_LOG_STD: ClassVar[float] = 0.3
+    SUPERQUADRIC_TAPER_STD: ClassVar[float] = 0.2
+    SUPERQUADRIC_BEND_STD: ClassVar[float] = 0.2
+    SUPERQUADRIC_TWIST_STD: ClassVar[float] = 30.0
     # Smallest neural weight mutation step. 1.0 gave the best results among 0.05,
     # 0.2, 0.5 and 1.0 (walking, 10 seeds each): at 0.05 evolved weights stayed too
     # small to move the creature. Initialization below stays at 0.05.

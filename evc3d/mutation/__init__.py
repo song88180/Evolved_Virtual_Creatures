@@ -8,6 +8,7 @@ so ``genotype.mutation(...)`` is the single public entry point.
 * ``neural``: neural controller weights
 * ``brain``: graph brain (neurons, sources, seeding, garbage collection)
 * ``topology``: add/remove/relink connections and nodes, fresh genes
+* ``mesh``: mesh body parts (mesh gene operators, shape changes to/from meshes)
 * ``gene_pool``: naming, archiving, reactivation, pruning
 * ``settings``: shared constants
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 from .brain import BrainMutationMixin
 from .gene_pool import GenePoolMixin
+from .mesh import MeshMutationMixin
 from .neural import NeuralMutationMixin
 from .selection import MutationSelectionMixin
 from .settings import MutationSettings
@@ -29,6 +31,7 @@ class GenotypeMutationMixin(
     NeuralMutationMixin,
     BrainMutationMixin,
     TopologyMutationMixin,
+    MeshMutationMixin,
     GenePoolMixin,
 ):
     """All genotype mutation behaviour, inherited by ``Genotype``."""

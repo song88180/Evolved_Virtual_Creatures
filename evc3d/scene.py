@@ -80,7 +80,7 @@ def prepare_scene(
     """Build, light, and place a creature exactly as the scored rollout starts.
 
     A contest task shows ``genotype`` (on the -X side) against ``opponent``
-    (default: itself) and a cube; the camera follows the cube.
+    (default: itself). Tracking follows the cube or the predator.
     """
     if definition.is_contest:
         return _prepare_contest_scene(
@@ -171,6 +171,14 @@ def _prepare_contest_scene(
     except MatchBuildFailure as error:
         raise SceneBuildError(str(error)) from error
     floor_geom_id = _prepare_display(match.model, shadowsize, spotlight, offscreen_size)
+    if match.chase and match.model.nlight:
+        # The ceiling otherwise pulls the default camera high above the
+        # action. The browser renderer (no MuJoCo lights) frames its own scene.
+        match.model.stat.center[:] = (0, 0, 0)
+        match.model.stat.extent = definition.config.arena_size
+        match.model.vis.global_.elevation = -55
+        material = match.model.geom_matid[floor_geom_id]
+        match.model.mat_texrepeat[material] *= 0.2
     failures = match.start()
     if failures:
         raise SceneInitializationError("; ".join(failures.values()))
@@ -179,7 +187,7 @@ def _prepare_contest_scene(
         match.model,
         match.data,
         first.controllers,
-        match.cube_body_id,
+        first.root_body_id if match.chase else match.cube_body_id,
         floor_geom_id,
         first.brain,
         companions=(Pilot(second.controllers, second.brain),),

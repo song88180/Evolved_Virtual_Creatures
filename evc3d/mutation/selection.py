@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, List, Optional, Tuple
 import random
 
-from ..genes import EYE_PART
+from ..genes import EYE_PART, MESH_SHAPES
 from ..light import LIGHT_SIGNALS_PER_EYE
 from .settings import MutationSettings
 
@@ -23,6 +23,8 @@ class MutationSelectionMixin(MutationSettings):
         allow_root_mutation: bool = True,
         topology_mutation_rate_min: float = MutationSettings.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
         allow_eye_mutation: bool = False,
+        mesh_shape: Optional[str] = None,
+        eyes_on_root_only: bool = False,
     ) -> "Genotype":
         """
         Randomly mutate mutable genotype parameters in place.
@@ -40,7 +42,14 @@ class MutationSelectionMixin(MutationSettings):
         False to keep the root node gene unchanged. Set allow_eye_mutation to
         True to let mutations turn parts into eyes and back and create fresh
         eyes; when False, no extra random draws are made, so runs without eyes
-        reproduce exactly.
+        reproduce exactly. Set mesh_shape to one of evc3d.mesh.MESH_SHAPES to
+        let shape mutations and fresh nodes use that mesh kind besides the
+        simple shapes; when None, genotypes without mesh parts get no extra
+        random draws. Mesh parts' mesh genes mutate either way. Set
+        eyes_on_root_only to True (with allow_eye_mutation) to keep new eyes on
+        the root node gene: only connections leaving the root may lead to an
+        eye. Eyes already placed elsewhere stay; it adds no random draws when
+        no eye would be placed off the root.
         """
         random_source = rng if rng is not None else random
         if not 0.0 <= topology_mutation_rate_min <= 1.0:
@@ -49,6 +58,13 @@ class MutationSelectionMixin(MutationSettings):
             self, "_allow_slide_joint_for_mutation", False
         )
         previous_allow_eye = getattr(self, "_allow_eye_for_mutation", False)
+        previous_mesh_shape = getattr(self, "_mesh_shape_for_mutation_value", None)
+        previous_eyes_on_root = getattr(self, "_eyes_on_root_only_for_mutation", False)
+        if mesh_shape is not None and mesh_shape not in MESH_SHAPES:
+            raise ValueError(
+                f"Unknown mesh shape {mesh_shape!r}; expected one of "
+                f"{', '.join(MESH_SHAPES)}"
+            )
         graph_mode = self.control_mode == "graph"
         if graph_mode:
             self._seed_graph_brains(random_source)
@@ -56,6 +72,7 @@ class MutationSelectionMixin(MutationSettings):
             allow_topology_mutations=allow_topology_mutations,
             allow_root_mutation=allow_root_mutation,
             allow_eye_mutation=allow_eye_mutation,
+            eyes_on_root_only=eyes_on_root_only,
         )
         if not mutable_parameters:
             return self
@@ -95,6 +112,8 @@ class MutationSelectionMixin(MutationSettings):
         )
         self._allow_slide_joint_for_mutation = allow_slide_joint
         self._allow_eye_for_mutation = allow_eye_mutation
+        self._mesh_shape_for_mutation_value = mesh_shape
+        self._eyes_on_root_only_for_mutation = eyes_on_root_only
         try:
             print(f"Applying {len(selected_parameters)} genotype mutation(s):")
             for parameter_path in selected_parameters:
@@ -117,6 +136,8 @@ class MutationSelectionMixin(MutationSettings):
         finally:
             self._allow_slide_joint_for_mutation = previous_allow_slide_joint
             self._allow_eye_for_mutation = previous_allow_eye
+            self._mesh_shape_for_mutation_value = previous_mesh_shape
+            self._eyes_on_root_only_for_mutation = previous_eyes_on_root
 
         return self
 
@@ -160,6 +181,7 @@ class MutationSelectionMixin(MutationSettings):
         allow_topology_mutations: bool = True,
         allow_root_mutation: bool = True,
         allow_eye_mutation: bool = False,
+        eyes_on_root_only: bool = False,
     ) -> List[Tuple[Any, ...]]:
         # Sine controller fields are read only in sine mode; neural weights are
         # registered separately below and only in neural mode.
@@ -211,7 +233,14 @@ class MutationSelectionMixin(MutationSettings):
                         owner=node,
                         base_path=("node", node_name, field_name),
                     )
-                if allow_eye_mutation and self._can_change_part(node_name):
+                if node.shape in MESH_SHAPES:
+                    mutable_parameters.extend(
+                        ("node", node_name, "mesh", ticket)
+                        for ticket in range(self.MESH_MUTATION_PATHS)
+                    )
+                if allow_eye_mutation and self._can_change_part(
+                    node_name, eyes_on_root_only
+                ):
                     mutable_parameters.append(("node", node_name, "part"))
 
             for connection_name in node.child_connections:

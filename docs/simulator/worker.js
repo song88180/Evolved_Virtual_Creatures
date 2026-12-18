@@ -18,12 +18,15 @@ async function initialize() {
 }
 
 const ready = initialize();
-self.onmessage = async ({data}) => {
+self.onmessage = async ({data, ports}) => {
+  const reply = ports[0] || self;
   try {
     const dispatch = await ready;
-    self.postMessage(JSON.parse(dispatch(JSON.stringify(data))));
+    reply.postMessage(JSON.parse(dispatch(JSON.stringify(data))));
   } catch (error) {
     console.error(error);
-    self.postMessage({error: error.message.trim().split('\n').pop()});
+    reply.postMessage({error: error.message.trim().split('\n').pop()});
+  } finally {
+    ports[0]?.close();
   }
 };

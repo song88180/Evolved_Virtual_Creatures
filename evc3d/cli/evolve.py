@@ -70,7 +70,11 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         ),
         formatter_class=HelpFormatter,
     )
-    add_genotype_argument(parser, "Seed genotype JSON path.")
+    add_genotype_argument(parser, "Seed genotype JSON path (predator in a chase).")
+    parser.add_argument(
+        "--prey-genotype", type=Path,
+        help="Prey seed for walking_predator_prey. (default: use the predator seed)",
+    )
     parser.add_argument(
         "--control-mode",
         choices=CONTROL_MODES,
@@ -130,7 +134,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         "--population-size",
         type=int,
         default=100,
-        help="Number of creatures per generation.",
+        help="Number of creatures per generation, per role for walking_predator_prey.",
     )
     group.add_argument(
         "--generations",
@@ -165,8 +169,9 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     group.add_argument(
         "--initial-mutations",
         type=int,
-        default=3,
-        help="Mutations used to seed initial variants around the input genotype.",
+        default=None,
+        help="Mutations used to seed initial variants around the input genotype. "
+             "(default: 0 for the default predator and prey cubes, 3 otherwise)",
     )
     group.add_argument(
         "--verify-top",
@@ -278,9 +283,21 @@ def validate(args: argparse.Namespace) -> None:
         raise ValueError("--tournament-size must be at least 1")
     if args.min_mutations < 0 or args.max_mutations < args.min_mutations:
         raise ValueError("--max-mutations must be >= --min-mutations >= 0")
+    task = task_definition(args.task)
+    if args.initial_mutations is None:
+        default_cubes = (
+            task.rollout_policy.predator_prey
+            and args.genotype is None and args.prey_genotype is None
+        )
+        args.initial_mutations = 0 if default_cubes else 3
     if args.initial_mutations < 0:
         raise ValueError("--initial-mutations must be non-negative")
-    if task_definition(args.task).is_contest:
+    if task.rollout_policy.predator_prey and args.start_gap is None:
+        # Record the resolved spacing so future replays use this run's gap.
+        args.start_gap = task.config.start_gap
+    if args.prey_genotype is not None and not task.rollout_policy.predator_prey:
+        raise ValueError("--prey-genotype requires walking_predator_prey")
+    if task.is_contest:
         # Fitness is relative to the opponents, so there is no score to verify
         # (verification re-scores a creature alone with finer physics).
         if args.verify_top:
@@ -359,13 +376,31 @@ def run(args: argparse.Namespace) -> None:
     base_config = definition.config
     mutation_kwargs = mutation_options(args)
 
-    population = initial_population(
-        seed_genotype=seed_genotype,
-        population_size=args.population_size,
-        initial_mutations=args.initial_mutations,
-        rng=rng,
-        **mutation_kwargs,
-    )
+    chase = definition.rollout_policy.predator_prey
+    seeds = [seed_genotype]
+    if chase:
+        prey_seed = seed_genotype
+        if args.prey_genotype is not None:
+            prey_seed = _resolve_seed_control_mode(
+                load_genotype_from_json(args.prey_genotype),
+                args.control_mode, args.override_control_mode,
+            )
+        seeds.append(prey_seed)
+        (run_dir / "prey").mkdir(exist_ok=True)
+
+    # The match scheduler expects predators first. Preserve that order
+    # through evaluation, then rank and breed each pool independently.
+    population = []
+    for seed in seeds:
+        population.extend(
+            initial_population(
+                seed_genotype=seed,
+                population_size=args.population_size,
+                initial_mutations=args.initial_mutations,
+                rng=rng,
+                **mutation_kwargs,
+            )
+        )
 
     best_so_far: EvaluatedCreature | None = None
     # Environment best_so_far was scored in; with --gradual-gravity-change it
@@ -374,7 +409,7 @@ def run(args: argparse.Namespace) -> None:
     best_config = base_config  # likewise for per-generation targets
     changed_by_mutation = [False] * len(population)
     # Best fitness of the previous generation; baseline for --record-mutant-type.
-    previous_best_fitness: float | None = None
+    previous_best_fitness = [None] * len(seeds)
     metrics_path = run_dir / "metrics.jsonl"
     # Verification results by genotype key, for --verify-top.
     verification_cache: dict = {}
@@ -410,7 +445,11 @@ def run(args: argparse.Namespace) -> None:
                 executor,
                 changed_by_mutation=changed_by_mutation,
             )
-            evaluated.sort(key=lambda creature: creature.fitness, reverse=True)
+            pools = [evaluated]
+            if chase:
+                pools = [evaluated[:args.population_size], evaluated[args.population_size:]]
+            for pool in pools:
+                pool.sort(key=lambda creature: creature.fitness, reverse=True)
             verification_simulations = None
             if args.verify_top > 0:
                 if args.gradual_gravity_change is not None or targets_changed:
@@ -428,7 +467,7 @@ def run(args: argparse.Namespace) -> None:
                     args.verify_top,
                     verification_cache,
                 )
-            best = evaluated[0]
+            best = pools[0][0]
             # A contest fitness is relative to that generation's opponents, so
             # it cannot be compared across generations: keep the latest best.
             new_best = best_of(None if definition.is_contest else best_so_far, best)
@@ -437,48 +476,63 @@ def run(args: argparse.Namespace) -> None:
                 best_config = generation_config
             best_so_far = new_best
 
-            summary = generation_summary(
-                generation,
-                evaluated,
-                best_so_far,
-                record_mutant_types=args.record_mutant_type,
-                mutant_baseline_fitness=previous_best_fitness,
-            )
-            if verification_simulations is not None:
-                summary["verification_simulations"] = verification_simulations
-            metrics_file.write(json.dumps(summary) + "\n")
-            metrics_file.flush()
-            save_generation_checkpoint(
-                run_dir,
-                generation,
-                best,
-                best_so_far,
-                replace(definition, environment=best_environment, config=best_config),
-                save_generation_history=_should_save_generation_history(
+            summaries = []
+            for index, pool in enumerate(pools):
+                champion = pool[0]
+                saved_best = champion if index else best_so_far
+                summary = generation_summary(
                     generation,
-                    args.save_genotype_every_n,
-                    latest_best_only=args.latest_best_only,
-                ),
-            )
+                    pool,
+                    saved_best,
+                    record_mutant_types=args.record_mutant_type,
+                    mutant_baseline_fitness=previous_best_fitness[index],
+                )
+                previous_best_fitness[index] = champion.fitness
+                if verification_simulations is not None:
+                    summary["verification_simulations"] = verification_simulations
+                summaries.append(summary)
+                save_generation_checkpoint(
+                    run_dir / "prey" if index else run_dir,
+                    generation,
+                    champion,
+                    saved_best,
+                    replace(definition, environment=best_environment, config=best_config),
+                    save_generation_history=_should_save_generation_history(
+                        generation,
+                        args.save_genotype_every_n,
+                        latest_best_only=args.latest_best_only,
+                    ),
+                )
+                role = ("predator ", "prey ")[index] if chase else ""
+                print(role + _format_generation_progress(generation, champion, summary))
 
-            print(_format_generation_progress(generation, best, summary))
-
+            if chase:
+                summaries[0]["prey"] = summaries[1]
+            metrics_file.write(json.dumps(summaries[0]) + "\n")
+            metrics_file.flush()
             if generation == args.generations:
                 break
 
-            previous_best_fitness = best.fitness
-            population, changed_by_mutation = next_population_with_mutation_flags(
-                evaluated=evaluated,
-                population_size=args.population_size,
-                elite_count=args.elite_count,
-                tournament_size=args.tournament_size,
-                min_mutations=args.min_mutations,
-                max_mutations=args.max_mutations,
-                rng=rng,
-                **mutation_kwargs,
-            )
+            population, changed_by_mutation = [], []
+            for pool in pools:
+                children, flags = next_population_with_mutation_flags(
+                    evaluated=pool,
+                    population_size=args.population_size,
+                    elite_count=args.elite_count,
+                    tournament_size=args.tournament_size,
+                    min_mutations=args.min_mutations,
+                    max_mutations=args.max_mutations,
+                    rng=rng,
+                    **mutation_kwargs,
+                )
+                population.extend(children)
+                changed_by_mutation.extend(flags)
 
-    print(f"Best genotype: {run_dir / 'best_genotype.json'}")
+    if chase:
+        print(f"Best predator: {run_dir / 'best_genotype.json'}")
+        print(f"Best prey: {run_dir / 'prey/best_genotype.json'}")
+    else:
+        print(f"Best genotype: {run_dir / 'best_genotype.json'}")
     print(f"Metrics: {metrics_path}")
 
 
@@ -498,6 +552,11 @@ def _format_generation_progress(
         f"failures={summary['build_failures']} "
         f"disqualified={summary['disqualifications']}"
     )
+    if hasattr(best.result, "contact_fraction"):
+        progress += (
+            f" contact={best.result.contact_fraction:.1%}"
+            f" separation={best.result.mean_separation:.3f}m"
+        )
     if "verification_simulations" in summary:
         progress += f" verified={summary['verification_simulations']}"
     if "fitter_mutants" in summary:

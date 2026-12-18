@@ -8,7 +8,7 @@ import random
 
 from ..controller_spec import NEURAL_INPUT_DIMS
 from ..genes import (
-    BODY_SHAPES,
+    MESH_SHAPES,
     EYE_PART,
     EYE_RADIUS,
     EYE_SHAPE,
@@ -40,6 +40,11 @@ class TopologyMutationMixin(MutationSettings):
             and self.nodes[node_name].part != EYE_PART  # eyes are leaves
             and (not connection.terminal_only or node_name != connection.child)
             and connection.name not in self.nodes[node_name].child_connections
+            and (
+                not self._eyes_root_only_active()
+                or not self._node_is_eye(connection.child)
+                or node_name == self.root
+            )
         ]
         if not possible_origins:
             return (
@@ -70,6 +75,11 @@ class TopologyMutationMixin(MutationSettings):
             for node_name, node in self.nodes.items()
             if node_name != old_destination
             and node.joint_type != "free"
+            and (
+                not self._eyes_root_only_active()
+                or node.part != EYE_PART
+                or self._connection_origins_all_root([connection])
+            )
             and (
                 not connection.terminal_only
                 or not any(
@@ -177,6 +187,12 @@ class TopologyMutationMixin(MutationSettings):
                     continue
                 if connection.terminal_only and connection.child == origin.name:
                     continue
+                if (
+                    self._eyes_root_only_active()
+                    and origin.name != self.root
+                    and self._node_is_eye(connection.child)
+                ):
+                    continue  # eyes only grow on the root
                 candidates.append((origin, connection))
         if not candidates:
             return "connection addition: unchanged; no reusable connection and origin"
@@ -207,6 +223,12 @@ class TopologyMutationMixin(MutationSettings):
             return "connection new-node addition: unchanged; no valid node template"
 
         origin_node = random_source.choice(possible_origins)
+        if self._eyes_root_only_active() and origin_node.name != self.root:
+            possible_node_templates = [
+                node for node in possible_node_templates if node.part != EYE_PART
+            ]
+            if not possible_node_templates:
+                return "connection new-node addition: unchanged; eyes only grow on the root"
         node_template = random_source.choice(possible_node_templates)
         new_node = self._new_node_from_existing(node_template, random_source)
         new_node.size = self._random_child_size_from_parent(
@@ -263,13 +285,26 @@ class TopologyMutationMixin(MutationSettings):
         node = self._random_fresh_body_node(parent_node, random_source)
         if (
             getattr(self, "_allow_eye_for_mutation", False)
+            and (not self._eyes_root_only_active() or parent_node.name == self.root)
             and random_source.random() < self.EYE_FRESH_NODE_PROBABILITY
         ):
             node.part = EYE_PART
             node.shape = EYE_SHAPE
+            node.mesh = None
             node.size = self._eye_size(node.size)
             node.joint_type = "fixed"
         return node
+
+    def _eyes_root_only_active(self) -> bool:
+        """True while a mutation may make eyes but only on the root node gene."""
+        return getattr(self, "_allow_eye_for_mutation", False) and getattr(
+            self, "_eyes_on_root_only_for_mutation", False
+        )
+
+    def _node_is_eye(self, node_name: str) -> bool:
+        """Whether the active or archived node gene ``node_name`` is an eye."""
+        node = self.nodes.get(node_name) or self._find_archived_node(node_name)
+        return node is not None and node.part == EYE_PART
 
     def _possible_origin_nodes(self) -> List[NodeGene]:
         """Nodes a new connection may leave from: every node but eyes (leaves)."""
@@ -280,18 +315,23 @@ class TopologyMutationMixin(MutationSettings):
         parent_node: NodeGene,
         random_source: random.Random,
     ) -> NodeGene:
-        return NodeGene(
+        node = NodeGene(
             name=self._new_node_name("node"),
             size=self._random_child_size_from_parent(parent_node, random_source),
             joint_type=random_source.choice(
                 self._child_joint_types_for_mutation()
             ),
-            shape=random_source.choice(BODY_SHAPES),
+            shape=self._random_mesh_shape_choice(random_source),
             recursive_limit=random_source.randint(1, 8),
             orientation=tuple(
                 random_source.uniform(-180.0, 180.0) for _ in range(3)
             ),
         )
+        if node.shape in MESH_SHAPES:
+            # Start from an ellipsoid-like mesh, then make it a little different.
+            self._repair_node_mesh(node, "ellipsoid")
+            self._mutate_node_mesh(node, random_source)
+        return node
 
     def _random_fresh_connection(
         self,
@@ -489,6 +529,16 @@ class TopologyMutationMixin(MutationSettings):
     ) -> str:
         old_origin, old_index = self._find_connection_owner(connection, origin_name)
         old_node = self.nodes[old_origin]
+        if (
+            self._eyes_root_only_active()
+            and old_origin == self.root
+            and self._node_is_eye(connection.child)
+        ):
+            return (
+                f"connection '{old_origin}' -> '{connection.child}'"
+                f" #{old_index}.origin node replacement: unchanged; "
+                "eyes only grow on the root"
+            )
         new_node = self._new_node_from_existing(old_node, random_source)
         mutated_field = self._mutate_new_node(new_node, random_source)
 
@@ -560,9 +610,14 @@ class TopologyMutationMixin(MutationSettings):
             "recursive_limit",
             "orientation",
         )
+        if node.shape in MESH_SHAPES:
+            mutable_fields = (*mutable_fields, "mesh")
         field_name = random_source.choice(mutable_fields)
         if node.part == EYE_PART and field_name in ("shape", "size", "joint_type"):
             field_name = "orientation"  # an eye's shape, size and joint are fixed
+        if field_name == "mesh":
+            self._mutate_node_mesh(node, random_source)
+            return "mesh"
         base_path = ("new_node", node, field_name)
         value = getattr(node, field_name)
 
@@ -587,6 +642,8 @@ class TopologyMutationMixin(MutationSettings):
                     min_mutation_std,
                 ),
             )
+            if field_name == "shape":
+                self._repair_node_mesh(owner, value)
             self._repair_node_size_if_needed(owner, field_name)
             return field_name
 

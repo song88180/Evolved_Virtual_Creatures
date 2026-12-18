@@ -42,15 +42,36 @@ class WebScene:
             i for i in range(model.ngeom)
             if model.geom_bodyid[i] and model.geom_rgba[i, 3] > 0
         ]
+        if definition.rollout_policy.predator_prey:
+            self.indices.extend(
+                mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "rail_" + name)
+                for name in ("west", "east", "south", "north")
+            )
         self.geometry = []
         self.roots = {}
         first = model.body_rootid[model.geom_bodyid[self.indices[0]]]
         for i in self.indices:
             root = model.body_rootid[model.geom_bodyid[i]]
             role = "cube" if i == cube else "a" if root == first else "b"
-            if role != "cube":
+            if root == 0:
+                role = "wall"
+            elif role != "cube":
                 self.roots[role] = root
-            self.geometry.append([int(model.geom_type[i]), model.geom_size[i].tolist(), role])
+            spec = [int(model.geom_type[i]), model.geom_size[i].tolist(), role]
+            if model.geom_type[i] == mujoco.mjtGeom.mjGEOM_MESH:
+                # Mesh body parts: vertices (geom frame) and triangles.
+                mesh = int(model.geom_dataid[i])
+                vertices = model.mesh_vert[
+                    model.mesh_vertadr[mesh]:model.mesh_vertadr[mesh] + model.mesh_vertnum[mesh]
+                ]
+                faces = model.mesh_face[
+                    model.mesh_faceadr[mesh]:model.mesh_faceadr[mesh] + model.mesh_facenum[mesh]
+                ]
+                spec += [
+                    [round(float(value), 6) for value in vertices.ravel()],
+                    [int(value) for value in faces.ravel()],
+                ]
+            self.geometry.append(spec)
         self.failure = None
 
     def initial(self):

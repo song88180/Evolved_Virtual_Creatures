@@ -27,6 +27,7 @@ The code is split by responsibility:
 - `evc3d/mutation/`: in-place mutation operators, split by subsystem (choosing targets, field values, neural weights, graph brain, topology, gene bookkeeping) and combined into the `GenotypeMutationMixin` that `Genotype` inherits.
 - `evc3d/controller_spec.py`: controller sizes, the `ActuatorController` record, neural-weight helpers, and the compiled `BrainSpec`, with no MuJoCo dependency, so genotype code can run without the simulator.
 - `evc3d/brain_functions.py`, `evc3d/brain_genes.py`, `evc3d/brain_compile.py`: the graph brain's 23 neuron functions, its genes (neurons, effectors, source strings), and the compiler that flattens a genotype's nested brain into a `BrainSpec`.
+- `evc3d/mesh.py`: mesh body-part geometry (numpy only, no MuJoCo): the three mesh kinds' vertices and faces, surface projection for attachments, and primitive-to-mesh conversion (see "Mesh Body Parts").
 - `evc3d/light.py`: light sensing math, with no MuJoCo dependency: the three signals an eye part reads from the task's light source.
 - `evc3d/control.py`: applies sine, neural, or graph controllers to a running MuJoCo simulation each step (`BrainRuntime` runs the graph brain; `EyeReader` feeds eyes to neural networks).
 - `evc3d/match.py`: one head-to-head match for contest tasks: two creatures and a cube in one MuJoCo model, placed, settled, run and measured (see "The Cube Contest").
@@ -78,7 +79,8 @@ A `NodeGene` describes one reusable body-part type. It includes:
 
 - `name`: a symbolic name such as `"body"`, `"segment"`, or `"limb"`.
 - `size`: local bounding half extents for this body part.
-- `shape`: body geometry shape: `"box"`, `"ellipsoid"`, `"capsule"`, or `"cylinder"`. Capsules and cylinders use local X as the main axis and normalize Y/Z to the same circular radius.
+- `shape`: body geometry shape: `"box"`, `"ellipsoid"`, `"capsule"`, or `"cylinder"`. Capsules and cylinders use local X as the main axis and normalize Y/Z to the same circular radius. A part may also be a mesh: `"radial_mesh"`, `"hull_mesh"`, or `"superquadric"` (see "Mesh Body Parts").
+- `mesh`: mesh shapes only: the mesh gene (`RadialMeshGene`, `HullMeshGene`, or `SuperquadricGene`).
 - `joint_type`: `"free"` for the root body, or `"hinge"`, `"slide"`, or `"ball"` for articulated parts.
 - `recursive_limit`: how many times this node type can appear along one recursive path.
 - `child_connections`: ordered names resolved through `Genotype.connections`.
@@ -98,7 +100,7 @@ Different nodes may reference the same connection name, intentionally sharing on
 - `num_mutations`: choose a fixed number of distinct mutable parameters uniformly at random.
 - `mutation_rate`: independently mutate each mutable parameter with the given probability.
 
-Mutable parameters include node fields such as `size`, `shape`, `joint_type`, `recursive_limit`, and `orientation`, plus connection fields such as `parent_face`, `surface_uv`, `orientation`, `symmetry`, `axis`, `motor_enabled`, `motor_gear`, `ctrlrange`, and the controller values. The genotype-level `control_mode` is not mutable during evolution. Orientation components mutate with normal angular noise and are wrapped into `[-180, 180]` degrees. If a connection `parent_face` or `orientation` mutation violates the child-normal constraint, the connection is repaired to a face-aligned orientation. Slide joints are disabled for random mutation by default; use `--allow-slide-joint` on mutation entrypoints to let mutations create them. Eye evolution (turning parts into eyes and back, and fresh eyes) is gated by `allow_eye_mutation`: each task sets the default (`TaskDefinition.allow_eye_evolution`, on only for `swimming_target`) and `--eye-evolution`/`--no-eye-evolution` override it. When it is off, mutation makes no extra random draws, so existing seeded runs reproduce exactly; eyes already in a genotype stay (their shape never mutates, and their size mutates as one radius).
+Mutable parameters include node fields such as `size`, `shape`, `joint_type`, `recursive_limit`, and `orientation`, plus connection fields such as `parent_face`, `surface_uv`, `orientation`, `symmetry`, `axis`, `motor_enabled`, `motor_gear`, `ctrlrange`, and the controller values. The genotype-level `control_mode` is not mutable during evolution. Orientation components mutate with normal angular noise and are wrapped into `[-180, 180]` degrees. If a connection `parent_face` or `orientation` mutation violates the child-normal constraint, the connection is repaired to a face-aligned orientation. Slide joints are disabled for random mutation by default; use `--allow-slide-joint` on mutation entrypoints to let mutations create them. Eye evolution (turning parts into eyes and back, and fresh eyes) is gated by `allow_eye_mutation`: each task sets the default (`TaskDefinition.allow_eye_evolution`, on only for `swimming_target`) and `--eye-evolution`/`--no-eye-evolution` override it. `--eyes-on-root-only` (`eyes_on_root_only`) additionally keeps new eyes on the root node gene: a leaf becomes an eye, and a fresh eye appears, only when every connection reaching it leaves the root, and connection moves that would put an eye under another node are skipped; eyes already elsewhere stay. When it is off, mutation makes no extra random draws, so existing seeded runs reproduce exactly; eyes already in a genotype stay (their shape never mutates, and their size mutates as one radius).
 
 The method prints the mutation details as it applies them:
 
@@ -395,6 +397,22 @@ Both controller families can use eyes, with no genotype flag to switch on:
 - **Graph brains** read the source items `light`, `lightaz` and `lightel`. They resolve only on eye parts (elsewhere they read 0), and any part can read an eye through the `child:` and `node:` scopes. Mutation offers every eye's signals to every part, and when the creature has eyes a re-pointed input picks an eye signal with probability `BRAIN_EYE_SOURCE_PROBABILITY` (0.3), since uniform choice among dozens of candidates rarely wires an eye to anything.
 - **Neural networks** add `neural_eye_w1 @ eye_signals` to every joint network's hidden layer. Each joint reads the eyes nearest-first (by distance from its body in the episode's starting pose), so mirrored limbs read their own side's eye first: with mirrored eyes, a symmetric network then gives mirror-image commands for a light off to one side, which is what steering needs. Missing columns read as zero and extra ones are ignored, so a new eye changes nothing until mutation grows weights for it; mutation covers up to `MAX_NEURAL_EYES` (8) eyes.
 
+## Mesh Body Parts
+
+Besides the four MuJoCo primitives, a body part may be a mesh whose shape evolves. Each mesh kind is its own `shape`, with a matching mesh gene in `NodeGene.mesh`:
+
+- `radial_mesh` (`RadialMeshGene.radii`): a fixed 42-vertex icosphere. Vertex i sits on the ray from the center through direction i, at fraction `radii[i]` (0.2 to 1) of the way to the size box, so all radii 1 is a polyhedron touching the box and every shape is star-shaped around the center.
+- `hull_mesh` (`HullMeshGene.points`): the convex hull of 4 to 32 points in the unit cube; the points must span a solid.
+- `superquadric` (`SuperquadricGene`): a superquadric with its polar axis along local X (the axis a child grows along), with two roundness `exponents`, a `taper` of Y and Z along X, a `bend` and a `twist`, stretched to fill the cube.
+
+The mesh gene only describes the shape inside the unit cube `[-1, 1]^3`; the part's `size` gene stretches it to its half extents, as for a box. So size mutation, connection `scale`, the volume limits and attachment faces keep their meaning, and a shape mutation and a size mutation never interfere.
+
+`PhenotypeBuilder` writes one `<mesh>` asset per generated mesh body (vertices already in the body frame) with `inertia="convex"`: MuJoCo collides a mesh as its convex hull, so mass comes from the hull too, and `evaluation` measures a mesh part's volume as the hull volume (`simulation.mesh_hull_volume`). A radial mesh may look non-convex; its dents show but do not change the physics. Hull meshes are written without faces, so MuJoCo draws their exact hull.
+
+Children attach on the mesh surface: the usual size-box face point (`parent_face`, `surface_uv`) moves along the line to the geom center until it meets the mesh (`mesh.project_to_surface`), and a mesh child is shifted so that its own surface, not its box face, meets the joint. A mirrored copy uses the mirror image of the mesh (local Z flipped, like a mirrored body frame), so an asymmetric mesh gets a mirror-image partner.
+
+Evolution reaches at most one mesh kind per run: `evc3d evolve --mesh-shape radial_mesh` (or `hull_mesh`, `superquadric`; also on `evc3d mutate`) lets shape mutations and fresh parts use that kind besides the simple shapes. A part turned mesh starts as a mesh that looks like its old shape (`genes.mesh_gene_for_primitive`); a mesh turned simple shape drops its mesh gene; parts never change from one mesh kind to another. Each mesh part adds `MESH_MUTATION_PATHS` (3) entries to the mutation pool, each applying one random operator (`mutation/mesh.py`): radial meshes nudge one radius, raise a smooth bulge or dent, smooth, or jitter; hull meshes move, add or remove a point; superquadrics perturb one exponent, taper, bend or twist. Without `--mesh-shape`, genotypes without meshes get no extra random draws, so earlier seeded runs reproduce exactly; a seed that already has mesh parts keeps evolving their mesh genes either way. `examples/mesh_radial.json`, `examples/mesh_hull.json` and `examples/mesh_superquadric.json` are the example creature with every part a mesh.
+
 ## Jumping
 
 `walking_jump` uses the walking floor and gravity. Before the controller starts, `simulation.settle_model` waits at least one second and requires 0.25 consecutive seconds of floor contact with low velocities. The root's linear and angular speeds must each stay at or below 0.01 m/s and 0.01 rad/s respectively. Each joint velocity component must stay within 0.05 m/s or rad/s. Any motion above these thresholds or loss of contact restarts the quiet period. After 10 seconds without settling, the start fails. Once settled, the simulation clears residual velocities and resets the clock for both scoring and playback.
@@ -413,7 +431,7 @@ Per step the creature has closed `d0 - max(d(t), reach_radius)` meters. Fitness 
 
 ## The Cube Contest
 
-`walking_cube` is the head-to-head task of Sims, "Evolving 3D Morphology and Behavior by Competition" (1994). Two walkers start on opposite sides of a cube and compete for control of it. Unlike every other task, a creature's fitness depends on its opponent, so the task is declared with `RolloutPolicy.contest` and a genotype cannot be scored alone: `evaluate_task` refuses it, and `evolution.evaluate_population` hands the whole generation to `competition.evaluate_contest`. Everything after scoring (sorting, tournament selection, mutation, checkpoints) is unchanged, because the unit of evolution is still one genotype with one fitness.
+`walking_cube` is the head-to-head task of Sims, "Evolving 3D Morphology and Behavior by Competition" (1994). Two walkers start on opposite sides of a cube and compete for control of it. A creature's fitness depends on its opponent, so the task is declared with `RolloutPolicy.contest` and a genotype cannot be scored alone: `evaluate_task` refuses it, and `evolution.evaluate_population` hands the whole generation to `competition.evaluate_contest`. Everything after scoring (sorting, tournament selection, mutation, checkpoints) is unchanged, because the unit of evolution is still one genotype with one fitness.
 
 **One match** (`match.py`). `PhenotypeBuilder` takes a `name_prefix` and `collision_bits` and can add companion creatures and an arena callback to one model, so `build_match` builds the first creature (`a_` names), the second (`b_`) and the cube (with a tiny probe geom at its center) together. `Match.start` turns the second creature 180 degrees about Z, lifts each to the floor clearance and lets each relax under gravity far from the cube until it rests on the floor (`rest_speed`, at most `max_settle_seconds`; a creature that cannot, for example one thrown into the air by overlapping parts pushing each other apart under `--self-collision`, fails, because it would start airborne with stored energy), then slides each along X, at rest, until its nearest part is `start_gap` from the cube's near face (Sims's "starting zones": creatures cannot win by sprawling or falling toward the cube while settling, a loophole an earlier version had). `Match.run` steps both controllers each control step and ends early when nothing has moved for `idle_stop_seconds`. Per creature it measures the shortest distance from its surface to the cube's center, whether it touches the cube, and whether it touches it from the side opposite its center of mass (wrapped around it); that last case multiplies its distance by `control_distance_factor`. The task's fitness callback is Sims's relative score, `1 + (d_opponent - d_own) / (d_own + d_opponent)` (0 to 2, 1 for a tie, the two creatures' scores summing to 2), minus the usual body-count, volume and energy penalties.
 
@@ -424,6 +442,35 @@ Per step the creature has closed `d0 - max(d(t), reach_radius)` meters. Fitness 
 **Pairing** (`competition.py`). Each of `opponents` rounds shuffles the generation and pairs neighbors, so every creature plays once per round against a different creature, with sides drawn at random (Sims's random pairing: `opponents * N / 2` matches per generation). A creature's fitness is the mean over its matches. The pairing is seeded by `config.pairing_seed`, which `evc3d evolve` derives from the run seed and the generation.
 
 Because fitness is relative to each generation's opponents, it is not comparable across generations: `evolve` keeps the latest generation's best (not the highest ever) as `best_genotype.json`, and `--verify-top` does not apply. `evc3d evaluate --opponent B.json` plays one match, and `evc3d view --opponent B.json` shows one (the camera follows the cube; `--mp4` records it). Scene objects for viewing hold the second creature as `Scene.companions`.
+
+## Predator and prey
+
+`walking_predator_prey` uses the same two-creature match engine with
+`RolloutPolicy.predator_prey`. The first walker is the predator and the
+second is the prey. Inward-facing planes enclose the floor. Each walker
+settles in its own half and then starts at rest. Distances to the planes
+give the outermost surfaces used to set the starting gap along X. The
+generation's pairing seed also varies the lateral offset. Both graph and
+neural eye readers use the other root's `data.subtree_com` as their moving
+source in place of a shared light site.
+
+`_ChaseTracker` records contact at every physics step, excluding the world
+and self contacts. It also measures mean horizontal separation and compares
+it with the distance each walker would have seen from its starting position
+along the opponent's actual path. Closing that distance helps the predator
+and increasing it helps the prey. The bonus is `0.05 * tanh(max(0, gain))`
+for mean gain in meters. This encourages movement even against weak rivals.
+The main score is 75% contact fraction and 25% proximity for the predator,
+with the remaining share for the prey. Each walker pays for its own control
+effort, volume and body count.
+
+`evaluate_contest` expects two equal halves, predators first. The scheduler
+shuffles each half and rotates the pairings. An aborted match gives the
+survivor no score. A walker left without scores tries an available opponent
+of the other role. Evolution ranks, selects and mutates each half separately.
+Predator checkpoints use the normal run paths and prey checkpoints use the
+same names under `prey/`. The prey summary is nested under `prey` in each
+row of `metrics.jsonl`.
 
 ## Generated Output
 
@@ -443,7 +490,7 @@ Natural places to grow:
 
 - Add crossover operations to combine two genotypes.
 - Record mutation history across multiple mutation steps if longer evolutionary traces are needed.
-- Add or tune fitness functions in the task-specific modules under `evolution_tasks/`. Current CLI tasks are `swimming_x`, `walking_x`, `flying_x`, `swimming_away`, `walking_away`, `walking_jump`, `flying_away`, `swimming_target`, `walking_target`, and `walking_cube`; the `_x` variants reward positive X-axis progress, the `_away` variants reward average speed away from the starting point, and `swimming_target` rewards reaching and staying at a light source. Flying tasks start above the floor, use horizontal speed, penalize center-of-mass height loss and earlier ground contact, and add a bonus when no ground contact occurs. A new task is a single module whose filename is its task name and which contains its config and result dataclasses, fitness callback, rollout policy, and `TASK_DEFINITION` (failed evaluations get a generic result from `failed_result`); lazy loading then supplies CLI discovery, shared evaluation dispatch, environment selection, and result presentation metadata without registration side effects.
+- Add or tune fitness functions in the task-specific modules under `evolution_tasks/`. Current CLI tasks are `swimming_x`, `walking_x`, `flying_x`, `swimming_away`, `walking_away`, `walking_jump`, `flying_away`, `swimming_target`, `walking_target`, `walking_cube`, and `walking_predator_prey`; the `_x` variants reward positive X-axis progress, the `_away` variants reward average speed away from the starting point, and `swimming_target` rewards reaching and staying at a light source. Flying tasks start above the floor, use horizontal speed, penalize center-of-mass height loss and earlier ground contact, and add a bonus when no ground contact occurs. A new task is a single module whose filename is its task name and which contains its config and result dataclasses, fitness callback, rollout policy, and `TASK_DEFINITION` (failed evaluations get a generic result from `failed_result`); lazy loading then supplies CLI discovery, shared evaluation dispatch, environment selection, and result presentation metadata without registration side effects.
 
 ## Summary
 

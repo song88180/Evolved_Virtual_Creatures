@@ -238,11 +238,44 @@ def creature_height(model: mujoco.MjModel, data: mujoco.MjData) -> float:
     return max(0.0, highest_z - lowest_z)
 
 
+def mesh_geom_vertices(model: mujoco.MjModel, geom_id: int) -> np.ndarray:
+    """A mesh geom's vertices in the geom's own frame."""
+    mesh_id = int(model.geom_dataid[geom_id])
+    start = int(model.mesh_vertadr[mesh_id])
+    return model.mesh_vert[start:start + int(model.mesh_vertnum[mesh_id])]
+
+
+def mesh_hull_volume(model: mujoco.MjModel, mesh_id: int) -> float:
+    """Volume of the convex hull MuJoCo built for a mesh (what it collides)."""
+    graph_start = int(model.mesh_graphadr[mesh_id])
+    vertices = model.mesh_vert[
+        int(model.mesh_vertadr[mesh_id]):
+        int(model.mesh_vertadr[mesh_id]) + int(model.mesh_vertnum[mesh_id])
+    ]
+    if graph_start < 0:
+        start = int(model.mesh_faceadr[mesh_id])
+        faces = model.mesh_face[start:start + int(model.mesh_facenum[mesh_id])]
+    else:
+        # mesh_graph: numvert, numface, vert_edgeadr[numvert],
+        # vert_globalid[numvert], edge_localid[numvert + 3 numface],
+        # face_globalid[3 numface].
+        graph = model.mesh_graph[graph_start:]
+        vertex_count, face_count = int(graph[0]), int(graph[1])
+        face_start = 2 + 3 * vertex_count + 3 * face_count
+        faces = graph[face_start:face_start + 3 * face_count].reshape(-1, 3)
+    triangles = vertices[faces]
+    return abs(float(np.linalg.det(triangles).sum())) / 6.0
+
+
 def _geom_highest_world_z(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     geom_id: int,
 ) -> float:
+    if model.geom_type[geom_id] == mujoco.mjtGeom.mjGEOM_MESH:
+        return float(data.geom_xpos[geom_id, 2]) + float(
+            np.max(mesh_geom_vertices(model, geom_id) @ data.geom_xmat[geom_id, 6:9])
+        )
     return float(data.geom_xpos[geom_id, 2]) + _geom_vertical_half_extent(
         model, data, geom_id
     )
@@ -278,6 +311,10 @@ def _geom_lowest_world_z(
     data: mujoco.MjData,
     geom_id: int,
 ) -> float:
+    if model.geom_type[geom_id] == mujoco.mjtGeom.mjGEOM_MESH:
+        return float(data.geom_xpos[geom_id, 2]) + float(
+            np.min(mesh_geom_vertices(model, geom_id) @ data.geom_xmat[geom_id, 6:9])
+        )
     return float(data.geom_xpos[geom_id, 2]) - _geom_vertical_half_extent(
         model, data, geom_id
     )

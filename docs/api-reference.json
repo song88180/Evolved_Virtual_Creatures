@@ -11,6 +11,105 @@
       "Related_Modules": ["evc3d.genotype", "evc3d.genotype_io", "evc3d.mutation", "evc3d.phenotype"]
     },
     "Classes": {
+      "RadialMeshGene": {
+        "Purpose": "Mesh gene of a radial_mesh part: one radius per vertex of a fixed 42-vertex icosphere (evc3d.mesh). Vertex i lies on the ray from the center through direction i, at fraction radii[i] (MIN_RADIAL_RADIUS 0.2 to 1) of the way to the size box, so the shape is star-shaped around the center.",
+        "Constructor": {
+          "Signature": "RadialMeshGene(radii: Tuple[float, ...] = DEFAULT_RADIAL_RADII) -> None",
+          "Parameters": {
+            "radii": {
+              "Type": "Tuple[float, ...]",
+              "Default": "DEFAULT_RADIAL_RADII",
+              "Description": "42 radii in [0.2, 1]; the default (all 1) is a polyhedron touching the size box."
+            }
+          },
+          "Raises": [
+            "ValueError"
+          ]
+        },
+        "Attributes": {
+          "radii": {
+            "Type": "Tuple[float, ...]",
+            "Description": "Per-vertex radii."
+          }
+        },
+        "Methods": {},
+        "Example": "NodeGene(\"body\", (0.2, 0.1, 0.1), shape=\"radial_mesh\", mesh=RadialMeshGene())"
+      },
+      "HullMeshGene": {
+        "Purpose": "Mesh gene of a hull_mesh part: the convex hull of 4 to 32 points in the unit cube. The points must span a solid (hull thickness at least MIN_HULL_THICKNESS).",
+        "Constructor": {
+          "Signature": "HullMeshGene(points: Tuple[Tuple[float, float, float], ...] = DEFAULT_HULL_POINTS) -> None",
+          "Parameters": {
+            "points": {
+              "Type": "Tuple[Tuple[float, float, float], ...]",
+              "Default": "DEFAULT_HULL_POINTS",
+              "Description": "Hull points with coordinates in [-1, 1]; the default is the cube's 8 corners (a box)."
+            }
+          },
+          "Raises": [
+            "ValueError"
+          ]
+        },
+        "Attributes": {
+          "points": {
+            "Type": "Tuple[Tuple[float, float, float], ...]",
+            "Description": "Hull points."
+          }
+        },
+        "Methods": {},
+        "Example": "HullMeshGene(points=((-1, -1, -1), (1, -1, -1), (0, 1, -1), (0, 0, 1)))"
+      },
+      "SuperquadricGene": {
+        "Purpose": "Mesh gene of a superquadric part: a superquadric with its polar axis along local x, tapered, twisted and bent, then stretched to fill the size box.",
+        "Constructor": {
+          "Signature": "SuperquadricGene(exponents: Tuple[float, float] = (1.0, 1.0), taper: Tuple[float, float] = (0.0, 0.0), bend: float = 0.0, twist: float = 0.0) -> None",
+          "Parameters": {
+            "exponents": {
+              "Type": "Tuple[float, float]",
+              "Default": "(1.0, 1.0)",
+              "Description": "Roundness along the x axis and around it, in [0.1, 3]: near 0.1 boxy, 1 ellipsoidal, 2 diamond, above 2 pinched."
+            },
+            "taper": {
+              "Type": "Tuple[float, float]",
+              "Default": "(0.0, 0.0)",
+              "Description": "Narrowing of y and z along x, in [-0.9, 0.9]: positive narrows the +x end, negative the -x end."
+            },
+            "bend": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Bend toward +y (positive) or -y, in [-1, 1]."
+            },
+            "twist": {
+              "Type": "float",
+              "Default": "0.0",
+              "Description": "Twist around x in degrees from end to center, in [-180, 180]."
+            }
+          },
+          "Raises": [
+            "ValueError"
+          ]
+        },
+        "Attributes": {
+          "exponents": {
+            "Type": "Tuple[float, float]",
+            "Description": "Roundness exponents."
+          },
+          "taper": {
+            "Type": "Tuple[float, float]",
+            "Description": "Taper of y and z."
+          },
+          "bend": {
+            "Type": "float",
+            "Description": "Bend."
+          },
+          "twist": {
+            "Type": "float",
+            "Description": "Twist in degrees."
+          }
+        },
+        "Methods": {},
+        "Example": "SuperquadricGene(exponents=(0.3, 1.0), taper=(0.5, 0.5))"
+      },
       "ConnectionGene": {
         "Purpose": "Describes how a parent genotype node attaches and orients a child node plus the generated actuator parameters.",
         "Constructor": {
@@ -81,7 +180,7 @@
       "NodeGene": {
         "Purpose": "Describes one reusable body-part type in the genotype graph, including the optional root-body orientation.",
         "Constructor": {
-          "Signature": "NodeGene(name: str, size: Tuple[float, float, float], joint_type: str = 'hinge', recursive_limit: int = 1, child_connections: List[str] = <factory>, orientation: Tuple[float, float, float] = (0.0, 0.0, 0.0), shape: str = 'box', brain: BrainGene = <factory>, part: str = 'body') -> None",
+          "Signature": "NodeGene(name: str, size: Tuple[float, float, float], joint_type: str = 'hinge', recursive_limit: int = 1, child_connections: List[str] = <factory>, orientation: Tuple[float, float, float] = (0.0, 0.0, 0.0), shape: str = 'box', brain: BrainGene = <factory>, part: str = 'body', mesh: Optional[MeshGene] = None) -> None",
           "Parameters": {
             "name": {"Type": "str", "Default": "required", "Description": "Symbolic node name."},
             "size": {"Type": "Tuple[float, float, float]", "Default": "required", "Description": "Local bounding half extents for generated geometry. Capsules and cylinders use local X as the main axis and normalize Y/Z to the same circular radius."},
@@ -89,9 +188,10 @@
             "recursive_limit": {"Type": "int", "Default": "1", "Description": "Maximum number of this node type along one recursive expansion path."},
             "child_connections": {"Type": "List[str]", "Default": "field(default_factory=...)", "Description": "Ordered connection-gene names expanded beneath generated bodies of this type."},
             "orientation": {"Type": "Tuple[float, float, float]", "Default": "(0.0, 0.0, 0.0)", "Description": "Euler orientation in degrees. Only the root node orientation is used as the root body world-relative orientation."},
-            "shape": {"Type": "str", "Default": "\"box\"", "Description": "Body geometry shape: \"box\", \"ellipsoid\", \"capsule\", or \"cylinder\"."},
+            "shape": {"Type": "str", "Default": "\"box\"", "Description": "Body geometry shape: \"box\", \"ellipsoid\", \"capsule\", or \"cylinder\"; or a mesh shape (\"radial_mesh\", \"hull_mesh\", \"superquadric\", see evc3d.mesh) with a mesh gene."},
             "brain": {"Type": "BrainGene", "Default": "field(default_factory=...)", "Description": "Graph control mode only: this part's local neurons and joint effectors (a dict is accepted and converted)."},
-            "part": {"Type": "str", "Default": "'body'", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may. Every eye has the fixed radius EYE_RADIUS (0.01 m), is attached with joint_type fixed, and is a leaf (no child connections); its size and joint never mutate, and its size is not scaled by connection scale. The root cannot be an eye (Genotype raises ValueError)."}
+            "part": {"Type": "str", "Default": "'body'", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may. Every eye has the fixed radius EYE_RADIUS (0.01 m), is attached with joint_type fixed, and is a leaf (no child connections); its size and joint never mutate, and its size is not scaled by connection scale. The root cannot be an eye (Genotype raises ValueError)."},
+            "mesh": {"Type": "Optional[MeshGene]", "Default": "None", "Description": "Mesh shapes only (shape in MESH_SHAPES): the mesh gene (RadialMeshGene, HullMeshGene or SuperquadricGene, matching the shape; a dict is accepted and converted), describing a shape in the unit cube that size stretches. Omitted, a mesh shape gets its gene type's default. Must be None for other shapes."}
           },
           "Raises": []
         },
@@ -104,13 +204,43 @@
           "child_connections": {"Type": "List[str]", "Description": "Outgoing connection-gene names."},
           "orientation": {"Type": "Tuple[float, float, float]", "Description": "Euler orientation in degrees; used for the generated root body when this node is the genotype root."},
           "brain": {"Type": "BrainGene", "Description": "Graph-mode neurons and effectors of this part."},
-          "part": {"Type": "str", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may. Every eye has the fixed radius EYE_RADIUS (0.01 m), is attached with joint_type fixed, and is a leaf (no child connections); its size and joint never mutate, and its size is not scaled by connection scale. The root cannot be an eye (Genotype raises ValueError)."}
+          "part": {"Type": "str", "Description": "Part type: body or eye. Only eyes sense light (evc3d.light); an eye must have shape sphere, and only eyes may. Every eye has the fixed radius EYE_RADIUS (0.01 m), is attached with joint_type fixed, and is a leaf (no child connections); its size and joint never mutate, and its size is not scaled by connection scale. The root cannot be an eye (Genotype raises ValueError)."},
+          "mesh": {"Type": "Optional[MeshGene]", "Description": "Mesh gene of a mesh-shaped part, else None."}
         },
         "Methods": {},
         "Example": "node = NodeGene(name=\"body\", size=(0.15, 0.08, 0.06), joint_type=\"free\", orientation=(0.0, 0.0, 15.0), shape=\"ellipsoid\")"
       }
     },
     "Functions": {
+      "mesh_gene_for_primitive": {
+        "Signature": "mesh_gene_for_primitive(mesh_shape: str, primitive_shape: str, size: Tuple[float, float, float]) -> MeshGene",
+        "Purpose": "Return a mesh_shape gene that looks like primitive_shape of size squeezed into its size box; shape mutation uses it so a part turned mesh keeps its look.",
+        "Parameters": {
+          "mesh_shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "radial_mesh, hull_mesh or superquadric."
+          },
+          "primitive_shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "box, ellipsoid, capsule, cylinder or sphere."
+          },
+          "size": {
+            "Type": "Tuple[float, float, float]",
+            "Default": "required",
+            "Description": "Size gene (half-extents) of the part."
+          }
+        },
+        "Returns": {
+          "Type": "MeshGene",
+          "Description": "RadialMeshGene (radii ray-cast to the primitive), HullMeshGene (26 surface points) or SuperquadricGene (matching exponents)."
+        },
+        "Raises": [
+          "ValueError"
+        ],
+        "Example": "mesh_gene_for_primitive(\"radial_mesh\", \"capsule\", (0.2, 0.05, 0.05))"
+      },
       "child_orientation_is_valid": {
         "Signature": "child_orientation_is_valid(parent_face: str, orientation: Tuple[float, float, float]) -> bool",
         "Purpose": "Return whether a child orientation keeps the child local +X axis within 90 degrees of the selected parent face normal.",
@@ -254,7 +384,7 @@
         },
         "Methods": {
           "mutation": {
-            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False) -> Genotype",
+            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False, mesh_shape: Optional[str] = None, eyes_on_root_only: bool = False) -> Genotype",
             "Purpose": "Inherited from GenotypeMutationMixin; mutates genotype parameters in place and returns the same object.",
             "Parameters": {
               "num_mutations": {"Type": "int", "Default": "1", "Description": "Number of distinct mutable parameters to sample when mutation_rate is not provided."},
@@ -264,7 +394,9 @@
               "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
               "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
               "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."},
-              "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."}
+              "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."},
+              "mesh_shape": {"Type": "Optional[str]", "Default": "None", "Description": "One of MESH_SHAPES (radial_mesh, hull_mesh, superquadric): shape mutations and fresh nodes may use that mesh kind besides the simple shapes; never another mesh kind. None makes no extra random draws for genotypes without mesh parts. Mesh parts' mesh genes mutate either way."},
+              "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "With allow_eye_mutation, only let eyes grow on the root node gene: parts become eyes, and fresh eyes appear, only on connections leaving the root. Eyes already elsewhere stay."}
             },
             "Returns": {"Type": "Genotype", "Description": "The same genotype object after in-place mutation."},
             "Raises": ["ValueError"],
@@ -308,7 +440,7 @@
         },
         "Methods": {
           "mutation": {
-            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False) -> Genotype",
+            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False, mesh_shape: Optional[str] = None, eyes_on_root_only: bool = False) -> Genotype",
             "Purpose": "Randomly mutate mutable genotype parameters in place.",
             "Parameters": {
               "num_mutations": {"Type": "int", "Default": "1", "Description": "Number of distinct mutable parameters sampled when mutation_rate is None."},
@@ -318,7 +450,9 @@
               "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
               "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
               "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."},
-              "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."}
+              "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."},
+              "mesh_shape": {"Type": "Optional[str]", "Default": "None", "Description": "One of MESH_SHAPES (radial_mesh, hull_mesh, superquadric): shape mutations and fresh nodes may use that mesh kind besides the simple shapes; never another mesh kind. None makes no extra random draws for genotypes without mesh parts. Mesh parts' mesh genes mutate either way."},
+              "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "With allow_eye_mutation, only let eyes grow on the root node gene: parts become eyes, and fresh eyes appear, only on connections leaving the root. Eyes already elsewhere stay."}
             },
             "Returns": {"Type": "Genotype", "Description": "The mutated object itself."},
             "Raises": ["ValueError"],
@@ -411,6 +545,26 @@
     "Classes": {
       "GenePoolMixin": {
         "Purpose": "Gene bookkeeping: unique naming, archiving and reactivating genes, pruning unreachable nodes, and connection lookups. Part of GenotypeMutationMixin; used through Genotype, not on its own.",
+        "Constructor": {},
+        "Attributes": {},
+        "Methods": {}
+      }
+    },
+    "Functions": {},
+    "Exceptions": {}
+  },
+  "evc3d.mutation.mesh": {
+    "Overview": {
+      "Purpose": "Mesh body parts in mutation: one random operator on a mesh gene (radial: nudge one radius, smooth bulge or dent, Laplacian smoothing, jitter; hull: move, add or remove a point without flattening the hull; superquadric: perturb one exponent, taper, bend or twist), and switching a part between simple shapes and the run's mesh shape (Genotype.mutation(mesh_shape=...), evc3d evolve --mesh-shape). A part turned mesh gets a mesh that looks like its old shape; a part never changes from one mesh kind to another.",
+      "Main_Use_Cases": [],
+      "Related_Modules": [
+        "evc3d.mutation",
+        "evc3d.mesh"
+      ]
+    },
+    "Classes": {
+      "MeshMutationMixin": {
+        "Purpose": "Mesh gene mutation and shape changes to and from meshes. Part of GenotypeMutationMixin; used through Genotype, not on its own.",
         "Constructor": {},
         "Attributes": {},
         "Methods": {}
@@ -776,7 +930,7 @@
             "Example": "body = builder.create_body(worldbody, root_node, \"0 0 0.6\")"
           },
           "add_node_to_body": {
-            "Signature": "add_node_to_body(parent_xml: ET.Element, node: NodeGene, incoming_conn: Optional[ConnectionGene], incoming_axis: Optional[Tuple[float, float, float]], incoming_neural_axes: Optional[Tuple[Tuple[float, float, float], ...]], current_depths: Dict[str, int], connection_orders: Dict[str, int], effective_size: Tuple[float, float, float], geom_center: tuple[float, float, float], reflection: Tuple[float, float, float], logical_path: Tuple[int, ...])",
+            "Signature": "add_node_to_body(parent_xml: ET.Element, node: NodeGene, incoming_conn: Optional[ConnectionGene], incoming_axis: Optional[Tuple[float, float, float]], incoming_neural_axes: Optional[Tuple[Tuple[float, float, float], ...]], current_depths: Dict[str, int], connection_orders: Dict[str, int], effective_size: Tuple[float, float, float], geom_center: tuple[float, float, float], reflection: Tuple[float, float, float], logical_path: Tuple[int, ...], mesh: Optional[BodyMesh] = None)",
             "Purpose": "Add joint, geom, and recursive children for one node body.",
             "Parameters": {
               "parent_xml": {"Type": "ET.Element", "Default": "required", "Description": "Body XML element to populate."},
@@ -789,7 +943,8 @@
               "effective_size": {"Type": "Tuple[float, float, float]", "Default": "required", "Description": "Scaled size of this generated body."},
               "geom_center": {"Type": "tuple[float, float, float]", "Default": "required", "Description": "Box center in the current body frame."},
               "reflection": {"Type": "Tuple[float, float, float]", "Default": "required", "Description": "Accumulated subtree reflection signs."},
-              "logical_path": {"Type": "Tuple[int, ...]", "Default": "required", "Description": "Symmetry-independent actuator path."}
+              "logical_path": {"Type": "Tuple[int, ...]", "Default": "required", "Description": "Symmetry-independent actuator path."},
+              "mesh": {"Type": "Optional[BodyMesh]", "Default": "None", "Description": "This body's mesh (vertices, faces) in its body frame for a mesh-shaped part, else None."}
             },
             "Returns": {"Type": "None", "Description": "Mutates XML tree and controller list."},
             "Raises": ["RuntimeError", "PhenotypeBodyLimitExceeded"],
@@ -843,14 +998,33 @@
             "Raises": ["RuntimeError"],
             "Example": "builder.add_motor(\"tail_joint_1\", connection, 2, (0,))"
           },
-          "add_geom": {
-            "Signature": "add_geom(parent_xml: ET.Element, node: NodeGene, size: Sequence[float], geom_center: tuple[float, float, float])",
-            "Purpose": "Add a box geom to a generated body.",
+"add_mesh_assets": {
+            "Signature": "add_mesh_assets(mesh_assets) -> None",
+            "Purpose": "Write mesh body parts' <mesh> assets (vertices in the body frame, faces except for hull meshes, inertia=\"convex\"); build() calls it for this creature and its companions.",
+            "Parameters": {
+              "mesh_assets": {
+                "Type": "list",
+                "Default": "required",
+                "Description": "(name, shape, vertices, faces) records gathered by add_geom."
+              }
+            },
+            "Returns": {
+              "Type": "None",
+              "Description": "Mutates the model's <asset> element."
+            },
+            "Raises": [
+              "RuntimeError"
+            ]
+          },
+                    "add_geom": {
+            "Signature": "add_geom(parent_xml: ET.Element, node: NodeGene, size: Sequence[float], geom_center: tuple[float, float, float], mesh: Optional[BodyMesh] = None)",
+            "Purpose": "Add the geom of a generated body: a primitive, or for a mesh shape a mesh geom whose <mesh> asset build() writes (add_mesh_assets).",
             "Parameters": {
               "parent_xml": {"Type": "ET.Element", "Default": "required", "Description": "Body XML element."},
               "node": {"Type": "NodeGene", "Default": "required", "Description": "Node gene being expanded."},
               "size": {"Type": "Sequence[float]", "Default": "required", "Description": "Effective scaled geom size."},
-              "geom_center": {"Type": "tuple[float, float, float]", "Default": "required", "Description": "Box center in the current body frame."}
+              "geom_center": {"Type": "tuple[float, float, float]", "Default": "required", "Description": "Box center in the current body frame."},
+              "mesh": {"Type": "Optional[BodyMesh]", "Default": "None", "Description": "This body's mesh (vertices, faces) in its body frame for a mesh-shaped part, else None."}
             },
             "Returns": {"Type": "None", "Description": "Mutates the body XML element."},
             "Raises": [],
@@ -869,8 +1043,8 @@
             "Example": "depths = builder.next_depths({}, \"segment\", 1)"
           },
           "add_children": {
-            "Signature": "add_children(parent_xml: ET.Element, node: NodeGene, current_depths: Dict[str, int], connection_orders: Dict[str, int], effective_size: Tuple[float, float, float], geom_center: tuple[float, float, float], reflection: Tuple[float, float, float], logical_path: Tuple[int, ...])",
-            "Purpose": "Recursively add child bodies for each allowed outgoing connection.",
+            "Signature": "add_children(parent_xml: ET.Element, node: NodeGene, current_depths: Dict[str, int], connection_orders: Dict[str, int], effective_size: Tuple[float, float, float], geom_center: tuple[float, float, float], reflection: Tuple[float, float, float], logical_path: Tuple[int, ...], mesh: Optional[BodyMesh] = None)",
+            "Purpose": "Recursively add child bodies for each allowed outgoing connection. On a mesh parent, each attachment point moves from the size-box face onto the mesh surface; a mesh child is shifted so its own surface meets the joint.",
             "Parameters": {
               "parent_xml": {"Type": "ET.Element", "Default": "required", "Description": "Parent body XML element."},
               "node": {"Type": "NodeGene", "Default": "required", "Description": "Node whose children are expanded."},
@@ -879,7 +1053,8 @@
               "effective_size": {"Type": "Tuple[float, float, float]", "Default": "required", "Description": "Scaled parent size used for child attachment."},
               "geom_center": {"Type": "tuple[float, float, float]", "Default": "required", "Description": "Parent box center in the current body frame."},
               "reflection": {"Type": "Tuple[float, float, float]", "Default": "required", "Description": "Accumulated subtree reflection signs."},
-              "logical_path": {"Type": "Tuple[int, ...]", "Default": "required", "Description": "Symmetry-independent actuator path."}
+              "logical_path": {"Type": "Tuple[int, ...]", "Default": "required", "Description": "Symmetry-independent actuator path."},
+              "mesh": {"Type": "Optional[BodyMesh]", "Default": "None", "Description": "The parent's mesh in its body frame (children attach on its surface), else None."}
             },
             "Returns": {"Type": "None", "Description": "Mutates XML tree and controller list."},
             "Raises": ["KeyError", "RuntimeError", "PhenotypeBodyLimitExceeded"],
@@ -942,7 +1117,7 @@
   },
   "evc3d.evolution_tasks": {
     "Overview": {
-      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks. `swimming_target` and `walking_target` are light-seeking tasks built on the helper module `targets` (listed in NON_TASK_MODULES): both set RolloutPolicy.track_target and allow_eye_evolution, and their environments have a light source that a callback places at each episode's target (swimming_target after placement, walking_target after settling, on a horizontal ring).",
+      "Purpose": "Package of task modules. A task string such as `walking_x` is the filename of its module, which load_task_definition (in this package) imports lazily. Every task module follows the same pattern: a `<Task>EvaluationConfig` dataclass (scoring and start-rule settings, extending config.EvaluationConfig), a `<Task>EvaluationResult` dataclass (metrics, extending shared.EvaluationResult), `fitness_callback(config, metrics, passive_metrics)` returning the result (built with shared.make_result), a `TASK_ENVIRONMENT` (config.EnvironmentFamily), and a `TASK_DEFINITION` (shared.TaskDefinition) bundling them; failed evaluations get a generic result from shared.failed_result unless the definition supplies its own `failed_task_callback`. Paired `_x`/`_away` tasks share their environment, config fields, and result fields through `families.py`. Adding a task means adding one such module; helper modules (`shared`, `config`, `families`) are listed in NON_TASK_MODULES and are never loaded as tasks. `swimming_target` and `walking_target` are light-seeking tasks built on the helper module `targets` (listed in NON_TASK_MODULES): both set RolloutPolicy.track_target and allow_eye_evolution, and their environments have a light source that a callback places at each episode's target (swimming_target after placement, walking_target after settling, on a horizontal ring). The walking_predator_prey task uses WalkingPredatorPreyEvaluationConfig and WalkingPredatorPreyEvaluationResult. Its fitness callback awards 75% for contact fraction and 25% for proximity, reverses the score for prey and deducts individual effort and morphology costs. Results include contact_seconds, contact_fraction, mean_separation, match_score, mean_distance_gain, movement_bonus and energy_penalty. The bonus is at most 0.05 for moving closer as predator or farther as prey compared with staying at the start.",
       "Main_Use_Cases": [
         "Add a new locomotion task as a single module",
         "Look up a task's config defaults and result metrics in its module entry"
@@ -1319,10 +1494,10 @@
       },
       "add_contest_arguments": {
         "Signature": "add_contest_arguments(parser: 'argparse.ArgumentParser', *, include_opponents: 'bool' = True) -> 'None'",
-        "Purpose": "Add the contest option group (cube, start gap, control factor, idle stop; --opponents with include_opponents); ignored by non-contest tasks.",
+        "Purpose": "Add the contest option group (arena size, cube, start gap, control factor, idle stop and optionally --opponents); ignored by non-contest tasks.",
         "Parameters": {
           "parser": {"Type": "argparse.ArgumentParser", "Default": "required", "Description": "Subcommand parser."},
-          "include_opponents": {"Type": "bool", "Default": "True", "Description": "Add --opponents, the matches each creature plays per generation (evolve)."}
+          "include_opponents": {"Type": "bool", "Default": "True", "Description": "Add --opponents and --paired-chase-weight for evolution."}
         },
         "Returns": {"Type": "None", "Description": "Nothing."},
         "Raises": []
@@ -1369,7 +1544,7 @@
     },
     "Classes": {
       "EyeReader": {
-        "Purpose": "Reads every eye's light signals (intensity, azimuth, elevation; evc3d.light) from a running model, in build order. All zeros without a light_source site.",
+        "Purpose": "Reads every eye's light signals (intensity, azimuth, elevation; evc3d.light) from a running model, in build order. In a chase the other creature’s center of mass supplies the source. With neither an opponent nor a light_source site the signals are zero.",
         "Constructor": {
           "Signature": "EyeReader(model: mujoco.MjModel, eyes: list[EyeSpec])",
           "Parameters": {
@@ -1916,6 +2091,322 @@
     },
     "Exceptions": {}
   },
+  "evc3d.mesh": {
+    "Overview": {
+      "Purpose": "Mesh body-part geometry (numpy only, MuJoCo-free). A mesh part keeps its size gene; its mesh gene describes a shape in the unit cube [-1, 1]^3 that the phenotype stretches to the half-extents size. Three mesh kinds, each its own body shape: radial_mesh (42-vertex icosphere with one radius per vertex), hull_mesh (convex hull of 4 to 32 points) and superquadric (roundness, taper, bend, twist). MuJoCo collides each mesh as its convex hull and takes mass from the hull too (inertia=\"convex\"); the visual mesh may be non-convex. Children attach on the mesh surface (project_to_surface). Mesh constants (MESH_SHAPES, limits) live in evc3d.genes.",
+      "Main_Use_Cases": [
+        "Build a mesh part's vertices and faces (unit_mesh, body_mesh)",
+        "Attach children on a mesh surface (project_to_surface)",
+        "Turn a primitive into a similar mesh gene (radial_radii_for_primitive, hull_points_for_primitive)"
+      ],
+      "Related_Modules": [
+        "evc3d.genes",
+        "evc3d.phenotype",
+        "evc3d.mutation.mesh",
+        "evc3d.simulation"
+      ]
+    },
+    "Classes": {},
+    "Functions": {
+      "radial_directions": {
+        "Signature": "radial_directions() -> np.ndarray",
+        "Purpose": "Unit directions of the radial mesh's 42 vertices, in fixed order (a once-subdivided icosahedron).",
+        "Parameters": {},
+        "Returns": {
+          "Type": "np.ndarray",
+          "Description": "Shape (42, 3), read-only."
+        },
+        "Raises": []
+      },
+      "radial_faces": {
+        "Signature": "radial_faces() -> np.ndarray",
+        "Purpose": "The radial mesh's 80 triangles, wound outward.",
+        "Parameters": {},
+        "Returns": {
+          "Type": "np.ndarray",
+          "Description": "Shape (80, 3) vertex indices, read-only."
+        },
+        "Raises": []
+      },
+      "radial_vertices": {
+        "Signature": "radial_vertices(radii: Sequence[float]) -> np.ndarray",
+        "Purpose": "Radial mesh vertices in unit-cube coordinates: each direction scaled to the cube surface, times its radius.",
+        "Parameters": {
+          "radii": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "42 radii (RadialMeshGene.radii)."
+          }
+        },
+        "Returns": {
+          "Type": "np.ndarray",
+          "Description": "Shape (42, 3)."
+        },
+        "Raises": []
+      },
+      "superquadric_vertices": {
+        "Signature": "superquadric_vertices(gene) -> np.ndarray",
+        "Purpose": "Superquadric vertices (10 rings of 16, plus two poles on the x axis), tapered, twisted, bent, then stretched to fill [-1, 1]^3 exactly.",
+        "Parameters": {
+          "gene": {
+            "Type": "SuperquadricGene",
+            "Default": "required",
+            "Description": "Any object with exponents, taper, bend and twist."
+          }
+        },
+        "Returns": {
+          "Type": "np.ndarray",
+          "Description": "Shape (146, 3)."
+        },
+        "Raises": []
+      },
+      "hull_thickness": {
+        "Signature": "hull_thickness(points: Sequence[Sequence[float]]) -> float",
+        "Purpose": "Smallest spread of the points along any direction (RMS distance from the best-fit plane); 0 for fewer than 4 points or flat points.",
+        "Parameters": {
+          "points": {
+            "Type": "Sequence[Sequence[float]]",
+            "Default": "required",
+            "Description": "Points in unit-cube coordinates."
+          }
+        },
+        "Returns": {
+          "Type": "float",
+          "Description": "Thickness; HullMeshGene requires at least MIN_HULL_THICKNESS."
+        },
+        "Raises": []
+      },
+      "hull_faces": {
+        "Signature": "hull_faces(points: Sequence[Sequence[float]]) -> np.ndarray",
+        "Purpose": "Triangles on the convex hull of a few points (brute force), wound outward. Coplanar facets come back as overlapping triangles, fine for ray casting; MuJoCo builds the real hull for simulation.",
+        "Parameters": {
+          "points": {
+            "Type": "Sequence[Sequence[float]]",
+            "Default": "required",
+            "Description": "Hull points."
+          }
+        },
+        "Returns": {
+          "Type": "np.ndarray",
+          "Description": "Shape (m, 3) vertex indices."
+        },
+        "Raises": []
+      },
+      "unit_mesh": {
+        "Signature": "unit_mesh(shape: str, gene) -> Tuple[np.ndarray, np.ndarray]",
+        "Purpose": "A mesh gene's mesh in unit-cube coordinates.",
+        "Parameters": {
+          "shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "radial_mesh, hull_mesh or superquadric."
+          },
+          "gene": {
+            "Type": "MeshGene",
+            "Default": "required",
+            "Description": "The matching mesh gene."
+          }
+        },
+        "Returns": {
+          "Type": "Tuple[np.ndarray, np.ndarray]",
+          "Description": "(vertices, faces)."
+        },
+        "Raises": [
+          "ValueError"
+        ]
+      },
+      "body_mesh": {
+        "Signature": "body_mesh(shape: str, gene, size: Sequence[float], center: Sequence[float], mirrored: bool = False) -> Tuple[np.ndarray, np.ndarray]",
+        "Purpose": "A mesh gene's mesh in its body frame: scaled by size and moved to center. mirrored flips local z (and the face winding), the flip the phenotype folds into a mirrored copy's body frame, so the copy is the mirror image.",
+        "Parameters": {
+          "shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "Mesh shape."
+          },
+          "gene": {
+            "Type": "MeshGene",
+            "Default": "required",
+            "Description": "Mesh gene."
+          },
+          "size": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Effective half-extents."
+          },
+          "center": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Geom center in the body frame."
+          },
+          "mirrored": {
+            "Type": "bool",
+            "Default": "False",
+            "Description": "The body's accumulated reflection has determinant -1."
+          }
+        },
+        "Returns": {
+          "Type": "Tuple[np.ndarray, np.ndarray]",
+          "Description": "(vertices, faces)."
+        },
+        "Raises": []
+      },
+      "ray_surface_hit": {
+        "Signature": "ray_surface_hit(vertices: np.ndarray, faces: np.ndarray, start: Sequence[float], end: Sequence[float]) -> Optional[np.ndarray]",
+        "Purpose": "First point where the segment start->end meets the triangle mesh (Moller-Trumbore).",
+        "Parameters": {
+          "vertices": {
+            "Type": "np.ndarray",
+            "Default": "required",
+            "Description": "Mesh vertices."
+          },
+          "faces": {
+            "Type": "np.ndarray",
+            "Default": "required",
+            "Description": "Triangles."
+          },
+          "start": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Segment start."
+          },
+          "end": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Segment end."
+          }
+        },
+        "Returns": {
+          "Type": "Optional[np.ndarray]",
+          "Description": "The hit point, or None."
+        },
+        "Raises": []
+      },
+      "project_to_surface": {
+        "Signature": "project_to_surface(vertices: np.ndarray, faces: np.ndarray, point: Sequence[float], center: Sequence[float]) -> Tuple[float, float, float]",
+        "Purpose": "Move a size-box surface point onto the mesh along the line toward center; if that misses (a hull not containing the center), toward the vertex centroid; else keep the point. Used for child attachment points.",
+        "Parameters": {
+          "vertices": {
+            "Type": "np.ndarray",
+            "Default": "required",
+            "Description": "Mesh vertices."
+          },
+          "faces": {
+            "Type": "np.ndarray",
+            "Default": "required",
+            "Description": "Triangles."
+          },
+          "point": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Point on the size box."
+          },
+          "center": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Geom center."
+          }
+        },
+        "Returns": {
+          "Type": "Tuple[float, float, float]",
+          "Description": "Point on the mesh surface."
+        },
+        "Raises": []
+      },
+      "mesh_xml_arrays": {
+        "Signature": "mesh_xml_arrays(shape: str, vertices: np.ndarray, faces: np.ndarray) -> Tuple[np.ndarray, Optional[np.ndarray]]",
+        "Purpose": "What to write into an MJCF <mesh>: hull meshes give vertices only, so MuJoCo draws and collides their exact convex hull.",
+        "Parameters": {
+          "shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "Mesh shape."
+          },
+          "vertices": {
+            "Type": "np.ndarray",
+            "Default": "required",
+            "Description": "Body-frame vertices."
+          },
+          "faces": {
+            "Type": "np.ndarray",
+            "Default": "required",
+            "Description": "Triangles."
+          }
+        },
+        "Returns": {
+          "Type": "Tuple[np.ndarray, Optional[np.ndarray]]",
+          "Description": "(vertices, faces or None)."
+        },
+        "Raises": []
+      },
+      "primitive_inside": {
+        "Signature": "primitive_inside(shape: str, size: Sequence[float]) -> Callable[[np.ndarray], bool]",
+        "Purpose": "Inside test, in unit-cube coordinates, for a primitive of half-extents size squeezed into its size box (capsule caps included).",
+        "Parameters": {
+          "shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "box, ellipsoid, sphere, cylinder or capsule."
+          },
+          "size": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Primitive size gene."
+          }
+        },
+        "Returns": {
+          "Type": "Callable[[np.ndarray], bool]",
+          "Description": "Inside test."
+        },
+        "Raises": [
+          "ValueError"
+        ]
+      },
+      "radial_radii_for_primitive": {
+        "Signature": "radial_radii_for_primitive(shape: str, size: Sequence[float]) -> Tuple[float, ...]",
+        "Purpose": "Radial radii that trace a primitive's surface (bisection along each vertex direction), clamped to [0.2, 1].",
+        "Parameters": {
+          "shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "Primitive shape."
+          },
+          "size": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Primitive size gene."
+          }
+        },
+        "Returns": {
+          "Type": "Tuple[float, ...]",
+          "Description": "42 radii."
+        },
+        "Raises": []
+      },
+      "hull_points_for_primitive": {
+        "Signature": "hull_points_for_primitive(shape: str, size: Sequence[float]) -> Tuple[Tuple[float, float, float], ...]",
+        "Purpose": "26 points on a primitive's surface (toward the 6 face centers, 8 corners and 12 icosahedron vertices).",
+        "Parameters": {
+          "shape": {
+            "Type": "str",
+            "Default": "required",
+            "Description": "Primitive shape."
+          },
+          "size": {
+            "Type": "Sequence[float]",
+            "Default": "required",
+            "Description": "Primitive size gene."
+          }
+        },
+        "Returns": {
+          "Type": "Tuple[Tuple[float, float, float], ...]",
+          "Description": "Hull points."
+        },
+        "Raises": []
+      }
+    },
+    "Exceptions": {}
+  },
   "evc3d.light": {
     "Overview": {
       "Purpose": "Light sensing by eye body parts (MuJoCo-free math). Each eye senses the light_source site with three signals in its own body frame: light = 1 / (1 + (d / LIGHT_REFERENCE_DISTANCE)^2), lightaz = atan2(u_y, u_x) / pi (azimuth around the eye's +X axis), and lightel = asin(u_z) / (pi / 2) (elevation), where u is the unit direction to the light. The eye senses in every direction and nothing blocks the light. Mirrored eyes multiply the elevation by their reflection determinant, so they report the mirror image of the original eye's readings.",
@@ -2041,6 +2532,48 @@
     },
     "Classes": {},
     "Functions": {
+      "mesh_geom_vertices": {
+        "Signature": "mesh_geom_vertices(model: mujoco.MjModel, geom_id: int) -> np.ndarray",
+        "Purpose": "Return a mesh geom's vertices in the geom's own frame (used for mesh parts' lowest and highest points).",
+        "Parameters": {
+          "model": {
+            "Type": "mujoco.MjModel",
+            "Default": "required",
+            "Description": "Compiled MuJoCo model."
+          },
+          "geom_id": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "A mesh geom."
+          }
+        },
+        "Returns": {
+          "Type": "np.ndarray",
+          "Description": "Vertices, shape (n, 3)."
+        },
+        "Raises": []
+      },
+      "mesh_hull_volume": {
+        "Signature": "mesh_hull_volume(model: mujoco.MjModel, mesh_id: int) -> float",
+        "Purpose": "Return the volume of the convex hull MuJoCo built for a mesh: what it collides, and (inertia=\"convex\") what mass comes from. evaluation uses it for mesh parts' volume.",
+        "Parameters": {
+          "model": {
+            "Type": "mujoco.MjModel",
+            "Default": "required",
+            "Description": "Compiled MuJoCo model."
+          },
+          "mesh_id": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Mesh index (geom_dataid of a mesh geom)."
+          }
+        },
+        "Returns": {
+          "Type": "float",
+          "Description": "Hull volume in m^3."
+        },
+        "Raises": []
+      },
       "place_creature": {
         "Signature": "place_creature(model: mujoco.MjModel, data: mujoco.MjData, config: EvaluationConfig, environment: EnvironmentFamily) -> str | None",
         "Purpose": "Apply the environment's floor clearance and initialization callback.",
@@ -2447,7 +2980,7 @@
       "RolloutPolicy": {
         "Purpose": "Declarative simulation behavior used by the shared evaluation engine.",
         "Constructor": {
-          "Signature": "RolloutPolicy(passive_baseline: 'bool' = False, track_floor_contact: 'bool' = False, track_root_upright: 'bool' = False, horizontal_origin_distance: 'bool' = False, track_target: 'bool' = False, contest: 'bool' = False, track_jump_height: 'bool' = False) -> None",
+          "Signature": "RolloutPolicy(passive_baseline: 'bool' = False, track_floor_contact: 'bool' = False, track_root_upright: 'bool' = False, horizontal_origin_distance: 'bool' = False, track_target: 'bool' = False, contest: 'bool' = False, track_jump_height: 'bool' = False, predator_prey: 'bool' = False) -> None",
           "Parameters": {
             "passive_baseline": {"Type": "bool", "Default": "False", "Description": "Also run a zero-control episode for a fitness-gain comparison."},
             "track_floor_contact": {"Type": "bool", "Default": "False", "Description": "Measure distance until first floor contact."},
@@ -2455,7 +2988,8 @@
             "horizontal_origin_distance": {"Type": "bool", "Default": "False", "Description": "Ignore vertical displacement in distances."},
             "track_target": {"Type": "bool", "Default": "False", "Description": "Score one episode per target (config.target_episodes, each with its target_index), average the results, and report distances to the light_source site."},
             "contest": {"Type": "bool", "Default": "False", "Description": "Head-to-head contest: two creatures share one simulation (evc3d.match) and fitness_callback(config, own_metrics, opponent_metrics) scores one against the other, so a population is scored by evc3d.competition and evaluate_task refuses a single genotype."},
-            "track_jump_height": {"Type": "bool", "Default": "False", "Description": "Measure the greatest airborne rise of the center of mass above its height at the last floor contact."}
+            "track_jump_height": {"Type": "bool", "Default": "False", "Description": "Measure the greatest airborne rise of the center of mass above its height at the last floor contact."},
+            "predator_prey": {"Type": "bool", "Default": "False", "Description": "Use fixed predator and prey roles, a bounded arena and two breeding pools for a contest."}
           },
           "Raises": []
         },
@@ -2600,7 +3134,7 @@
         "Raises": []
       },
       "initial_population": {
-        "Signature": "initial_population(seed_genotype: Genotype, population_size: int, initial_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
+        "Signature": "initial_population(seed_genotype: Genotype, population_size: int, initial_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
         "Purpose": "Build the starting population from the seed genotype and random mutations.",
         "Parameters": {
           "seed_genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype the initial population is derived from."},
@@ -2611,13 +3145,15 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
+          "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "list[Genotype]", "Description": "Initial genotypes."},
         "Raises": []
       },
       "mutate_quietly": {
-        "Signature": "mutate_quietly(genotype: Genotype, mutation_count: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> None",
+        "Signature": "mutate_quietly(genotype: Genotype, mutation_count: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> None",
         "Purpose": "Apply genotype mutations while suppressing mutation log output.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build, evaluate, or mutate."},
@@ -2627,13 +3163,15 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
+          "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "None", "Description": "Nothing; mutates the genotype in place."},
         "Raises": []
       },
       "next_population": {
-        "Signature": "next_population(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
+        "Signature": "next_population(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
         "Purpose": "Select elites and tournament winners, then mutate them into the next generation.",
         "Parameters": {
           "evaluated": {"Type": "list[EvaluatedCreature]", "Default": "required", "Description": "Evaluated creatures of the current generation, sorted by fitness (best first)."},
@@ -2647,13 +3185,15 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
+          "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "list[Genotype]", "Description": "Next generation's genotypes."},
         "Raises": []
       },
       "next_population_with_mutation_flags": {
-        "Signature": "next_population_with_mutation_flags(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, topology_mutation_rate_min: float = 0.05) -> tuple[list[Genotype], list[bool]]",
+        "Signature": "next_population_with_mutation_flags(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> tuple[list[Genotype], list[bool]]",
         "Purpose": "Select the next generation and flag children that changed by mutation.",
         "Parameters": {
           "evaluated": {"Type": "list[EvaluatedCreature]", "Default": "required", "Description": "Evaluated creatures of the current generation, sorted by fitness (best first)."},
@@ -2667,6 +3207,8 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
+          "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
         "Returns": {"Type": "tuple[list[Genotype], list[bool]]", "Description": "Next generation's genotypes and a parallel list of changed_by_mutation flags."},
@@ -2820,7 +3362,7 @@
     },
     "Classes": {
       "Scene": {
-        "Purpose": "A model ready to step. root_body_id is the body a camera follows (the cube in a contest); controllers and brain drive the first creature, companions any others.",
+        "Purpose": "A model ready to step. root_body_id is the body a camera follows (the cube in walking_cube or the predator in walking_predator_prey); controllers and brain drive the first creature, companions any others.",
         "Constructor": {
           "Signature": "Scene(model: 'mujoco.MjModel', data: 'mujoco.MjData', controllers: 'list[ActuatorController]', root_body_id: 'int', floor_geom_id: 'int', brain: 'BrainRuntime | NeuralRuntime | None' = None, companions: 'tuple[Pilot, ...]' = ()) -> None",
           "Parameters": {
@@ -2866,7 +3408,7 @@
     "Functions": {
       "prepare_scene": {
         "Signature": "prepare_scene(genotype: 'Genotype', definition: 'TaskDefinition', *, shadowsize: 'int' = 4096, spotlight: 'bool' = False, offscreen_size: 'tuple[int, int] | None' = None, opponent: 'Genotype | None' = None) -> 'Scene'",
-        "Purpose": "Build, light, and place a creature exactly as the scored rollout starts; a contest task builds a whole match (creature, opponent, cube) and raises SceneBuildError when either creature cannot be built.",
+        "Purpose": "Build, light, and place a creature exactly as the scored rollout starts; a contest task builds a whole match including the opponent and arena and raises SceneBuildError when either creature cannot be built.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build, evaluate, or mutate."},
           "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Task definition (config, environment, callbacks) to build or evaluate for."},
@@ -4437,7 +4979,7 @@
   },
   "evc3d.match": {
     "Overview": {
-      "Purpose": "One head-to-head match: two creatures and a cube in a single simulation. build_match builds both creatures (names prefixed a_ and b_) and the cube into one model; Match.start places them on opposite sides of the cube (the second turned 180 degrees about Z), lets each relax under gravity far from the cube, slides each in at rest until its nearest part is start_gap from the cube's near face, and resets time; Match.run simulates the contest and measures both creatures; evaluate_match applies the task's fitness callback to each. Collision bits give the second creature its own type bit so the creatures collide with each other, the cube and the floor, while the parts of one creature collide only with self_collision. A failure is blamed on one creature when possible and its opponent is then scored as if the match ended in a tie.",
+      "Purpose": "Two creatures share a simulation. In walking_predator_prey the predator starts behind the prey, each sees the other through its own eyes, and the match measures actual contact time and mean horizontal separation. In walking_cube, build_match builds both creatures (names prefixed a_ and b_) and the cube into one model; Match.start places them on opposite sides of the cube (the second turned 180 degrees about Z), lets each relax under gravity far from the cube, slides each in at rest until its nearest part is start_gap from the cube's near face, and resets time; Match.run simulates the contest and measures both creatures; evaluate_match applies the task's fitness callback to each. Collision bits give the second creature its own type bit so the creatures collide with each other, the cube and the floor, while the parts of one creature collide only with self_collision. A failed chase leaves the other side unscored.",
       "Main_Use_Cases": [
         "Score two genotypes against each other (evaluate_match)",
         "Build and step a match for viewing (build_match, evc3d.scene)"
@@ -4447,6 +4989,7 @@
         "evc3d.scene",
         "evc3d.evolution_tasks.contests",
         "evc3d.evolution_tasks.walking_cube",
+        "evc3d.evolution_tasks.walking_predator_prey",
         "evc3d.phenotype",
         "evc3d.simulation"
       ]
@@ -4482,7 +5025,7 @@
         }
       },
       "Match": {
-        "Purpose": "Two creatures, a cube and a floor in one MuJoCo model. Raises MatchBuildFailure when either creature cannot be built.",
+        "Purpose": "Two walkers sharing either a cube or a bounded chase arena. Raises MatchBuildFailure when either creature cannot be built.",
         "Constructor": {
           "Signature": "Match(genotypes: 'tuple[Genotype, Genotype]', definition: 'task_shared.TaskDefinition')",
           "Parameters": {
@@ -4492,11 +5035,11 @@
           "Raises": ["MatchBuildFailure"]
         },
         "Attributes": {
-          "model": {"Type": "mujoco.MjModel", "Description": "Model holding both creatures, the cube and the floor."},
+          "model": {"Type": "mujoco.MjModel", "Description": "Model holding both creatures and the task environment."},
           "data": {"Type": "mujoco.MjData", "Description": "Simulation state."},
           "mjcf": {"Type": "str", "Description": "XML the model was compiled from."},
           "contestants": {"Type": "tuple[Contestant, Contestant]", "Description": "The two creatures, first genotype first."},
-          "cube_body_id": {"Type": "int", "Description": "Body id of the cube."},
+          "cube_body_id": {"Type": "int", "Description": "Body id of the cube, or -1 in a chase."},
           "cube_geom_id": {"Type": "int", "Description": "Geom id of the cube's box."},
           "probe_geom_id": {"Type": "int", "Description": "Geom id of the tiny probe at the cube's center that distances are measured to."},
           "floor_geom_id": {"Type": "int", "Description": "Geom id of the floor."}
@@ -4574,13 +5117,13 @@
       },
       "evaluate_match": {
         "Signature": "evaluate_match(genotype_a: 'Genotype', genotype_b: 'Genotype', definition: 'task_shared.TaskDefinition') -> 'tuple'",
-        "Purpose": "Play one match and score both creatures with the task's fitness callback. A creature that fails gets the task's failed result; its opponent is scored as if the match ended in a tie at that moment, or gets None when the match never started.",
+        "Purpose": "Play one match and score both creatures with the task's fitness callback. A creature that fails gets the task's failed result; its opponent is scored as if the match ended in a tie at that moment, or gets None if the match never started or a chase was aborted.",
         "Parameters": {
           "genotype_a": {"Type": "Genotype", "Default": "required", "Description": "Creature that starts on the -X side."},
           "genotype_b": {"Type": "Genotype", "Default": "required", "Description": "Creature that starts on the +X side."},
           "definition": {"Type": "task_shared.TaskDefinition", "Default": "required", "Description": "Contest task definition."}
         },
-        "Returns": {"Type": "tuple", "Description": "(result_a, result_b); an entry is None when only the opponent failed before the match started."},
+        "Returns": {"Type": "tuple", "Description": "(result_a, result_b); an entry is None when only the opponent failed before the match started or during a chase."},
         "Raises": []
       }
     },
@@ -4588,7 +5131,7 @@
   },
   "evc3d.competition": {
     "Overview": {
-      "Purpose": "Score a population by matches between its creatures, for contest tasks. Every creature plays config.opponents matches against different creatures of the same generation and its fitness is the mean of its results (Sims's random pairing, opponents * N / 2 matches). Each round shuffles the creatures and pairs neighbors, so every creature plays once per round, with sides drawn at random; config.pairing_seed seeds the pairing. Unbuildable creatures are failed without playing, and a creature that fails in a match gets that failure as its result.",
+      "Purpose": "Score a population by matches between its creatures, for contest tasks. Every creature plays config.opponents matches against different creatures of the same generation and its fitness is the mean of its results (Sims's random pairing, opponents * N / 2 matches). Cube rounds shuffle neighbors and draw sides at random. For walking_predator_prey, provide two equal halves with predators first. Shuffled pools rotate against one another with no same-role matches. config.pairing_seed seeds the pairing. Unbuildable creatures are failed without playing, and a creature that fails in a match gets that failure as its result.",
       "Main_Use_Cases": [
         "Pair a population into matches (pairing_rounds)",
         "Score a generation of a contest task (evaluate_contest, used by evc3d.evolution.evaluate_population)"
@@ -4613,7 +5156,7 @@
       },
       "evaluate_contest": {
         "Signature": "evaluate_contest(population: 'list[Genotype]', definition: 'TaskDefinition', executor: 'Executor') -> 'list[EvaluationResult]'",
-        "Purpose": "Score every genotype from its matches, preserving order.",
+        "Purpose": "Score every genotype from its matches, preserving order. For walking_predator_prey use equal halves, predators first. Setting paired_chase_weight plays each opponent twice with starting positions exchanged and adds the weighted response to the mean movement bonus and fitness.",
         "Parameters": {
           "population": {"Type": "list[Genotype]", "Default": "required", "Description": "Genotypes of one generation."},
           "definition": {"Type": "TaskDefinition", "Default": "required", "Description": "Contest task definition."},
@@ -4634,6 +5177,7 @@
       ],
       "Related_Modules": [
         "evc3d.evolution_tasks.walking_cube",
+        "evc3d.evolution_tasks.walking_predator_prey",
         "evc3d.match",
         "evc3d.competition"
       ]

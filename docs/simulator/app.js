@@ -3,13 +3,6 @@ import {experiments, publishedRuns} from './experiments.js';
 
 const $ = id => document.getElementById(id);
 const native = document.documentElement.dataset.engine === 'native';
-const gallery = [
-  ['ray', 'Ribbon', 'swimming_target', 'Graph'],
-  ['walker', 'Skipper', 'walking_target', 'Graph'],
-  ['star', 'Manta', 'swimming_target', 'Graph'],
-  ['racer', 'Sprinter', 'walking_x', 'Neural'],
-  ['cube', 'Grappler', 'walking_cube', 'Neural']
-];
 const error = text => {
   $('message').textContent = text;
   $('message').hidden = false;
@@ -36,13 +29,14 @@ function fail(text) {
 }
 
 let socket, worker;
+const serverSocket = () => new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://')+location.host+'/ws');
 function transport() {
   if (!native) {
     if (!worker) worker = new Worker('worker.js',{type:'module'});
     return worker;
   }
   if (!socket || socket.readyState >= WebSocket.CLOSING) {
-    socket = new WebSocket('ws://'+location.host+'/ws');
+    socket = serverSocket();
   }
   return socket;
 }
@@ -62,7 +56,7 @@ function send(message) {
       viewport3d.build(frame,$('task').value);
       dt = frame.dt;
       $('mode').textContent = frame.mode;
-      $('parts').textContent = frame.geometry.filter(g => g[2] !== 'cube').length;
+      $('parts').textContent = frame.geometry.filter(g => g[2] === 'a' || g[2] === 'b').length;
       $('motors').textContent = frame.motors;
       $('targetHint').hidden = !frame.light;
       $('message').hidden = true;
@@ -128,12 +122,48 @@ async function specimen(source) {
   if (!response.ok) throw Error('Unable to load specimen.');
   return {genotype:await response.json()};
 }
+
+// Ask for one neutral pose without replacing the creature being played.
+// A native socket owns a simulation. The shared Pages worker replies to a
+// private port so preview frames never reach the playback message handler.
+async function previewFrame(run) {
+  const source = native ? {run:run.id,key:'best'} : await specimen({published:run.file});
+  const message = {action:native ? 'load' : 'preview', task:'swimming_x', source};
+  const channel = native ? serverSocket() : new MessageChannel();
+  const receiver = native ? channel : channel.port1;
+  let timer;
+  try {
+    return await new Promise((resolve,reject) => {
+      const failed = () => reject(Error('No preview frame received.'));
+      timer = setTimeout(failed, 30000);
+      receiver.onmessage = ({data}) => {
+        const frame = native ? JSON.parse(data) : data;
+        if (frame.error) reject(Error(frame.error));
+        else resolve(frame);
+      };
+      if (native) {
+        channel.onerror = channel.onclose = failed;
+        channel.onopen = () => channel.send(JSON.stringify(message));
+      } else {
+        transport().postMessage(message, [channel.port2]);
+      }
+    });
+  } finally {
+    clearTimeout(timer);
+    receiver.close();
+  }
+}
+
 let uploadedOpponent;
 async function load() {
   const version = ++revision;
   const task = $('task').value;
-  const contest = task === 'walking_cube';
+  const chase = task === 'walking_predator_prey';
+  const contest = task === 'walking_cube' || chase;
+  document.querySelector('label[for=opponent]').textContent = chase ? 'Prey (blue)' : 'Opponent';
+  $('opponent').options[0].text = chase && source?.run ? 'Same generation' : 'Mirror match';
   $('versus').hidden = !contest;
+  if (!source) return;
   dt = elapsed = 0;
   stepOnce = false;
   pendingLoad = null;
@@ -155,36 +185,26 @@ function select(next,task,name) {
   title = name;
   source = next;
   $('task').value = task;
-  for (const button of $('gallery').children) button.classList.toggle('active', button.dataset.id === next);
   load();
-}
-for (const [id,name,task,mode] of gallery) {
-  const button = document.createElement('button');
-  button.className = 'specimen';
-  button.dataset.id = id;
-  const description = task.split('_')[0].replace(/^./,s=>s.toUpperCase());
-  button.innerHTML = '<img alt="" src="gallery/'+id+'.png"><span><b>'+name+'</b><small>'+description+' · '+mode+'</small></span>';
-  button.onclick = () => select(id,task,name);
-  $('gallery').append(button);
-  $('opponent').append(new Option(name,id));
-}
-
-function tab(runs) {
-  $('galleryTab').classList.toggle('active',!runs);
-  $('runsTab').classList.toggle('active',runs);
-  $('gallery').hidden = runs;
-  $('runs').hidden = !runs || !native;
-  $('published').hidden = !runs || native;
-  if (!runs) $('watch').checked = false;
 }
 if (native) {
   $('engine').textContent = 'MuJoCo · Server';
   $('docs').hidden = true;
 }
-const openRuns = native ? experiments(select,error) : publishedRuns(select);
-$('runsTab').onclick = () => { tab(true); openRuns(); };
-$('galleryTab').onclick = () => tab(false);
-$('task').onchange = $('opponent').onchange = $('reset').onclick = load;
+const clearRun = experiments(native,select,fail,previewFrame);
+const panelToggle = $('panelToggle');
+panelToggle.onclick = () => {
+  const panel = $('sidebar');
+  panel.inert = !panel.inert;
+  panelToggle.setAttribute('aria-expanded', !panel.inert);
+  panelToggle.title = panel.inert ? 'Show creatures and settings' : 'Hide creatures and settings';
+  panelToggle.setAttribute('aria-label', panelToggle.title);
+};
+$('task').onchange = () => {
+  $('watch').checked = false;
+  load();
+};
+$('opponent').onchange = $('reset').onclick = load;
 $('play').onclick = () => play(!playing);
 $('step').onclick = () => { play(false); stepOnce = true; };
 $('home').onclick = viewport3d.home;
@@ -215,7 +235,7 @@ for (const id of ['upload','other']) $(id).onclick = () => {
         $('opponent').append(new Option(file.name,'upload',true,true));
         load();
       } else {
-        tab(false);
+        clearRun();
         select({genotype},$('task').value,file.name);
       }
     } catch(e) {error(e.message);}
@@ -223,6 +243,4 @@ for (const id of ['upload','other']) $(id).onclick = () => {
   $('file').click();
 };
 
-if (!native && location.hash === '#runs') $('runsTab').click();
-else $('gallery').firstChild.click();
 requestAnimationFrame(tick);

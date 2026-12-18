@@ -831,6 +831,8 @@ def test_mutate_forwards_mutation_options(monkeypatch, tmp_path):
             "allow_root_mutation": False,
             "topology_mutation_rate_min": 0.2,
             "allow_eye_mutation": False,
+            "mesh_shape": None,
+            "eyes_on_root_only": False,
         }),
     ] * 2
 
@@ -1072,6 +1074,37 @@ def test_mutate_eye_evolution_is_off_unless_requested():
     )["allow_eye_mutation"] is True
 
 
+# --- mesh shapes ---------------------------------------------------------------
+
+
+def test_mesh_shape_option_reaches_mutation_and_is_off_by_default():
+    from evc3d.cli.args import mutation_options
+
+    assert mutation_options(evolve_cli.parse_args([]))["mesh_shape"] is None
+    assert mutation_options(evolve_cli.parse_args(["--mesh-shape", "hull_mesh"]))[
+        "mesh_shape"
+    ] == "hull_mesh"
+    assert mutation_options(
+        cli.parse_args(["mutate", "--output", "x.json", "--mesh-shape", "superquadric"])
+    )["mesh_shape"] == "superquadric"
+    with pytest.raises(SystemExit):
+        evolve_cli.parse_args(["--mesh-shape", "blob"])
+
+
+def test_evolve_with_a_mesh_shape_records_it_and_runs(tmp_path, capsys):
+    run_dir = tmp_path / "run"
+    args = evolve_cli.parse_args([
+        "--task", "walking_x", "--mesh-shape", "radial_mesh",
+        "--population-size", "3", "--generations", "1", "--elite-count", "1",
+        "--initial-mutations", "8", "--threads", "1", "--seed", "4",
+        "--output-dir", str(run_dir),
+    ])
+    evolve_cli.run(args)
+    header = capsys.readouterr().out.split("gen=0000")[0]
+    assert "Mesh shape           : radial_mesh" in header
+    assert json.loads((run_dir / "config.json").read_text())["mesh_shape"] == "radial_mesh"
+
+
 def test_target_options_reach_the_task_config():
     args = cli.parse_args([
         "evaluate", "--task", "swimming_target", "--target-episodes", "4",
@@ -1234,3 +1267,13 @@ def test_evolve_runs_a_contest_end_to_end(tmp_path):
     assert [row["generation"] for row in rows] == [0, 1]
     assert "match_score" in rows[0]["best_metrics"]
     assert (tmp_path / "best_genotype.json").exists()
+
+
+def test_eyes_on_root_only_option_reaches_the_mutation_options():
+    from evc3d.cli.args import mutation_options
+
+    base = ["mutate", "--output", "x.json"]
+    assert mutation_options(cli.parse_args(base))["eyes_on_root_only"] is False
+    assert mutation_options(cli.parse_args([*base, "--eyes-on-root-only"]))[
+        "eyes_on_root_only"
+    ] is True

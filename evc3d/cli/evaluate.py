@@ -90,8 +90,19 @@ def run(args: argparse.Namespace) -> None:
         return
 
     print(definition.title)
-    print(f"Genotype: {args.genotype}")
-    print(f"Fitness: {result.fitness:.6f}")
+    if definition.rollout_policy.predator_prey:
+        print(f"Predator: {args.genotype}")
+        print(f"Predator fitness: {result.fitness:.6f}")
+        print(f"Prey: {args.opponent or args.genotype}")
+        print(f"Prey fitness: {opponent_result.fitness:.6f}")
+        print(f"Prey match score: {opponent_result.match_score:.6f}")
+        print(f"Prey movement bonus: {opponent_result.movement_bonus:.6f}")
+        print(f"Prey control energy: {opponent_result.control_energy:.6f}")
+        print(f"Prey energy penalty: {opponent_result.energy_penalty:.6f}")
+        print("Predator and shared match metrics")
+    else:
+        print(f"Genotype: {args.genotype}")
+        print(f"Fitness: {result.fitness:.6f}")
     print(f"Origin distance: {result.origin_distance:.6f}")
     print(f"Average origin speed: {result.average_origin_speed:.6f}")
     print(f"Forward distance: {result.forward_distance:.6f}")
@@ -111,6 +122,6 @@ def run(args: argparse.Namespace) -> None:
     print(f"Actuators: {result.actuator_count}")
     print(f"Total volume: {result.total_volume:.6f}")
     print(f"Bodies: {result.body_count}")
-    if definition.is_contest and opponent_result is not None:
+    if opponent_result is not None and not definition.rollout_policy.predator_prey:
         print(f"Opponent fitness: {opponent_result.fitness:.6f}")
 

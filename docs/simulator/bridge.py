@@ -18,7 +18,7 @@ def _enum(group, names):
 
 
 mjtObj = _enum(mj.mjtObj, "mjOBJ_BODY mjOBJ_ACTUATOR mjOBJ_JOINT mjOBJ_SITE mjOBJ_GEOM")
-mjtGeom = _enum(mj.mjtGeom, "mjGEOM_BOX mjGEOM_ELLIPSOID mjGEOM_CAPSULE mjGEOM_CYLINDER mjGEOM_SPHERE")
+mjtGeom = _enum(mj.mjtGeom, "mjGEOM_BOX mjGEOM_ELLIPSOID mjGEOM_CAPSULE mjGEOM_CYLINDER mjGEOM_SPHERE mjGEOM_MESH")
 mjtJoint = _enum(mj.mjtJoint, "mjJNT_FREE mjJNT_HINGE mjJNT_SLIDE mjJNT_BALL")
 
 
@@ -38,12 +38,21 @@ class MjModel:
         self.geom_matid = np.full(self.ngeom, -1)
         for key in ("body_mass body_rootid body_parentid body_jntadr body_jntnum "
                     "body_geomadr body_geomnum jnt_type jnt_bodyid jnt_dofadr "
-                    "jnt_qposadr qpos0 geom_bodyid geom_type geom_rbound site_sameframe").split():
+                    "jnt_qposadr qpos0 geom_bodyid geom_type geom_dataid geom_rbound "
+                    "site_sameframe").split():
             setattr(self, key, np.asarray(getattr(raw, key).to_py()))
         for key, width in [("geom_size", 3), ("geom_rgba", 4),
                            ("site_pos", 3), ("actuator_gear", 6)]:
             setattr(self, key, np.asarray(getattr(raw, key).to_py()).reshape(-1, width))
         self.nu = raw.nu
+        # Mesh body parts (evc3d.mesh): read only when the model has meshes.
+        self.nmesh = raw.nmesh
+        for key, width in [("mesh_vertadr", 1), ("mesh_vertnum", 1), ("mesh_faceadr", 1),
+                           ("mesh_facenum", 1), ("mesh_graphadr", 1), ("mesh_graph", 1),
+                           ("mesh_vert", 3), ("mesh_face", 3)]:
+            value = (np.asarray(getattr(raw, key).to_py()) if self.nmesh
+                     else np.zeros(0, dtype=float if key == "mesh_vert" else int))
+            setattr(self, key, value.reshape(-1, width) if width > 1 else value)
 
     def __del__(self):
         self.raw.delete()
@@ -139,7 +148,10 @@ from dataclasses import replace
 def dispatch(payload):
     global session
     message = json.loads(payload)
-    if message["action"] == "load":
+    if message["action"] == "preview":
+        preview = WebScene(task_definition("swimming_x"), _read_upload(message["source"]["genotype"]))
+        frame = preview.initial()
+    elif message["action"] == "load":
         task = replace(task_definition(message["task"]))
         task.environment = replace(task.environment, physics_substeps=4)
         opponent = message.get("opponent")
