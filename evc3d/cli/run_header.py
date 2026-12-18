@@ -134,7 +134,12 @@ def format_run_header(
         ),
         _row("Workers", f"{worker_count} processes"),
         _row("Verification", _verification_policy(args, environment.physics_substeps)),
-        _row("Eye evolution", "on" if args.eye_evolution else "off"),
+        _row(
+            "Eye evolution",
+            ("on, root body only" if args.eyes_on_root_only else "on")
+            if args.eye_evolution
+            else "off",
+        ),
         _row("Mesh shape", getattr(args, "mesh_shape", None) or "off"),
     ]
     if definition.rollout_policy.predator_prey:

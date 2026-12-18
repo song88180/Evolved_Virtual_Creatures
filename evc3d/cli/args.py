@@ -487,6 +487,16 @@ def add_mutation_arguments(parser: argparse.ArgumentParser) -> None:
         ),
     )
     group.add_argument(
+        "--eyes-on-root-only",
+        action="store_true",
+        help=(
+            "With eye evolution, only let eyes grow on the root body: a part "
+            "can become an eye, and a fresh eye can appear, only on a "
+            "connection that leaves the root node gene. Eyes already placed "
+            "elsewhere stay."
+        ),
+    )
+    group.add_argument(
         "--mesh-shape",
         choices=MESH_SHAPES,
         default=None,
@@ -525,6 +535,7 @@ def mutation_options(args: argparse.Namespace) -> dict:
         "topology_mutation_rate_min": args.topology_mutation_rate_min,
         "allow_eye_mutation": resolve_eye_evolution(args),
         "mesh_shape": getattr(args, "mesh_shape", None),
+        "eyes_on_root_only": args.eyes_on_root_only,
     }
 
 

@@ -1435,6 +1435,66 @@ def test_eye_mutation_grows_eyes_and_keeps_genotypes_valid(control_mode):
     assert any(eye_counts)
 
 
+def _eyes_off_root(genotype):
+    """Active (origin, eye) pairs where the origin is not the root."""
+    return [
+        (origin, genotype.connections[name].child)
+        for origin, node in genotype.nodes.items()
+        for name in node.child_connections
+        if origin != genotype.root
+        and genotype.nodes[genotype.connections[name].child].part == "eye"
+    ]
+
+
+def test_eyes_on_root_only_limits_which_parts_may_become_eyes():
+    from evc3d.genotype_io import load_genotype_from_json
+
+    genotype = load_genotype_from_json("examples/example_genotype.json")
+    parts = lambda **kw: {
+        path[1]
+        for path in genotype._collect_mutable_parameters(allow_eye_mutation=True, **kw)
+        if path[-1:] == ("part",)
+    }
+    anywhere = parts()
+    on_root = parts(eyes_on_root_only=True)
+    assert on_root < anywhere
+    for name in on_root:
+        assert all(
+            genotype.connections[c].child != name
+            for origin, node in genotype.nodes.items()
+            if origin != genotype.root
+            for c in node.child_connections
+        )
+
+
+@pytest.mark.parametrize("control_mode", ("graph", "neural"))
+def test_eyes_on_root_only_keeps_new_eyes_on_the_root(control_mode):
+    from evc3d.genotype_io import load_genotype_from_json
+
+    seed_genotype = load_genotype_from_json(
+        f"examples/example_genotype_{control_mode}.json"
+    )
+    grew_eyes = False
+    for seed in range(6):
+        mutated = _quiet_mutations(
+            copy.deepcopy(seed_genotype), 40, seed=seed,
+            allow_eye_mutation=True, eyes_on_root_only=True,
+        )
+        assert not _eyes_off_root(mutated)
+        grew_eyes |= any(n.part == "eye" for n in _reloaded(mutated).nodes.values())
+    assert grew_eyes
+
+
+def test_eyes_on_root_only_changes_nothing_without_eye_mutation():
+    from evc3d.genotype_io import genotype_to_dict, load_genotype_from_json
+
+    def run(**options):
+        genotype = load_genotype_from_json("examples/example_genotype.json")
+        return genotype_to_dict(_quiet_mutations(genotype, 20, seed=2, **options))
+
+    assert run() == run(eyes_on_root_only=True)
+
+
 def test_eye_instances_are_counted_through_symmetry_and_recursion():
     from evc3d.graph_analysis import count_eye_instances
     from evc3d.genotype_io import load_genotype_from_json

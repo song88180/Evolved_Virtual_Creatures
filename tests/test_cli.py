@@ -832,6 +832,7 @@ def test_mutate_forwards_mutation_options(monkeypatch, tmp_path):
             "topology_mutation_rate_min": 0.2,
             "allow_eye_mutation": False,
             "mesh_shape": None,
+            "eyes_on_root_only": False,
         }),
     ] * 2
 
@@ -1266,3 +1267,13 @@ def test_evolve_runs_a_contest_end_to_end(tmp_path):
     assert [row["generation"] for row in rows] == [0, 1]
     assert "match_score" in rows[0]["best_metrics"]
     assert (tmp_path / "best_genotype.json").exists()
+
+
+def test_eyes_on_root_only_option_reaches_the_mutation_options():
+    from evc3d.cli.args import mutation_options
+
+    base = ["mutate", "--output", "x.json"]
+    assert mutation_options(cli.parse_args(base))["eyes_on_root_only"] is False
+    assert mutation_options(cli.parse_args([*base, "--eyes-on-root-only"]))[
+        "eyes_on_root_only"
+    ] is True

@@ -384,7 +384,7 @@
         },
         "Methods": {
           "mutation": {
-            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False, mesh_shape: Optional[str] = None) -> Genotype",
+            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False, mesh_shape: Optional[str] = None, eyes_on_root_only: bool = False) -> Genotype",
             "Purpose": "Inherited from GenotypeMutationMixin; mutates genotype parameters in place and returns the same object.",
             "Parameters": {
               "num_mutations": {"Type": "int", "Default": "1", "Description": "Number of distinct mutable parameters to sample when mutation_rate is not provided."},
@@ -395,7 +395,8 @@
               "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
               "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."},
               "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."},
-              "mesh_shape": {"Type": "Optional[str]", "Default": "None", "Description": "One of MESH_SHAPES (radial_mesh, hull_mesh, superquadric): shape mutations and fresh nodes may use that mesh kind besides the simple shapes; never another mesh kind. None makes no extra random draws for genotypes without mesh parts. Mesh parts' mesh genes mutate either way."}
+              "mesh_shape": {"Type": "Optional[str]", "Default": "None", "Description": "One of MESH_SHAPES (radial_mesh, hull_mesh, superquadric): shape mutations and fresh nodes may use that mesh kind besides the simple shapes; never another mesh kind. None makes no extra random draws for genotypes without mesh parts. Mesh parts' mesh genes mutate either way."},
+              "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "With allow_eye_mutation, only let eyes grow on the root node gene: parts become eyes, and fresh eyes appear, only on connections leaving the root. Eyes already elsewhere stay."}
             },
             "Returns": {"Type": "Genotype", "Description": "The same genotype object after in-place mutation."},
             "Raises": ["ValueError"],
@@ -439,7 +440,7 @@
         },
         "Methods": {
           "mutation": {
-            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False, mesh_shape: Optional[str] = None) -> Genotype",
+            "Signature": "mutation(num_mutations: int = 1, mutation_rate: Optional[float] = None, rng: Optional[random.Random] = None, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, topology_mutation_rate_min: float = 0.05, allow_eye_mutation: bool = False, mesh_shape: Optional[str] = None, eyes_on_root_only: bool = False) -> Genotype",
             "Purpose": "Randomly mutate mutable genotype parameters in place.",
             "Parameters": {
               "num_mutations": {"Type": "int", "Default": "1", "Description": "Number of distinct mutable parameters sampled when mutation_rate is None."},
@@ -450,7 +451,8 @@
               "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
               "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."},
               "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations turn parts into eyes and back and create fresh eyes. False makes no extra random draws, so runs without eyes reproduce exactly."},
-              "mesh_shape": {"Type": "Optional[str]", "Default": "None", "Description": "One of MESH_SHAPES (radial_mesh, hull_mesh, superquadric): shape mutations and fresh nodes may use that mesh kind besides the simple shapes; never another mesh kind. None makes no extra random draws for genotypes without mesh parts. Mesh parts' mesh genes mutate either way."}
+              "mesh_shape": {"Type": "Optional[str]", "Default": "None", "Description": "One of MESH_SHAPES (radial_mesh, hull_mesh, superquadric): shape mutations and fresh nodes may use that mesh kind besides the simple shapes; never another mesh kind. None makes no extra random draws for genotypes without mesh parts. Mesh parts' mesh genes mutate either way."},
+              "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "With allow_eye_mutation, only let eyes grow on the root node gene: parts become eyes, and fresh eyes appear, only on connections leaving the root. Eyes already elsewhere stay."}
             },
             "Returns": {"Type": "Genotype", "Description": "The mutated object itself."},
             "Raises": ["ValueError"],
@@ -3132,7 +3134,7 @@
         "Raises": []
       },
       "initial_population": {
-        "Signature": "initial_population(seed_genotype: Genotype, population_size: int, initial_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
+        "Signature": "initial_population(seed_genotype: Genotype, population_size: int, initial_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
         "Purpose": "Build the starting population from the seed genotype and random mutations.",
         "Parameters": {
           "seed_genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype the initial population is derived from."},
@@ -3143,6 +3145,7 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
           "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
@@ -3150,7 +3153,7 @@
         "Raises": []
       },
       "mutate_quietly": {
-        "Signature": "mutate_quietly(genotype: Genotype, mutation_count: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> None",
+        "Signature": "mutate_quietly(genotype: Genotype, mutation_count: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> None",
         "Purpose": "Apply genotype mutations while suppressing mutation log output.",
         "Parameters": {
           "genotype": {"Type": "Genotype", "Default": "required", "Description": "Genotype to build, evaluate, or mutate."},
@@ -3160,6 +3163,7 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
           "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
@@ -3167,7 +3171,7 @@
         "Raises": []
       },
       "next_population": {
-        "Signature": "next_population(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
+        "Signature": "next_population(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> list[Genotype]",
         "Purpose": "Select elites and tournament winners, then mutate them into the next generation.",
         "Parameters": {
           "evaluated": {"Type": "list[EvaluatedCreature]", "Default": "required", "Description": "Evaluated creatures of the current generation, sorted by fitness (best first)."},
@@ -3181,6 +3185,7 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
           "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },
@@ -3188,7 +3193,7 @@
         "Raises": []
       },
       "next_population_with_mutation_flags": {
-        "Signature": "next_population_with_mutation_flags(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> tuple[list[Genotype], list[bool]]",
+        "Signature": "next_population_with_mutation_flags(evaluated: list[EvaluatedCreature], population_size: int, elite_count: int, tournament_size: int, min_mutations: int, max_mutations: int, rng: random.Random, allow_topology_mutations: bool = True, allow_slide_joint: bool = False, allow_root_mutation: bool = True, allow_eye_mutation: bool = False, eyes_on_root_only: bool = False, mesh_shape: str | None = None, topology_mutation_rate_min: float = 0.05) -> tuple[list[Genotype], list[bool]]",
         "Purpose": "Select the next generation and flag children that changed by mutation.",
         "Parameters": {
           "evaluated": {"Type": "list[EvaluatedCreature]", "Default": "required", "Description": "Evaluated creatures of the current generation, sorted by fitness (best first)."},
@@ -3202,6 +3207,7 @@
           "allow_slide_joint": {"Type": "bool", "Default": "False", "Description": "Allow mutations to create slide joints."},
           "allow_root_mutation": {"Type": "bool", "Default": "True", "Description": "Allow mutations of the root node gene."},
           "allow_eye_mutation": {"Type": "bool", "Default": "False", "Description": "Let mutations evolve eyes (see Genotype.mutation)."},
+          "eyes_on_root_only": {"Type": "bool", "Default": "False", "Description": "Keep new eyes on the root node gene (see Genotype.mutation)."},
           "mesh_shape": {"Type": "str | None", "Default": "None", "Description": "Mesh shape mutations may use (see Genotype.mutation)."},
           "topology_mutation_rate_min": {"Type": "float", "Default": "0.05", "Description": "Minimum independent selection rate for each topology mutation operator."}
         },

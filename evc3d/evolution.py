@@ -199,6 +199,7 @@ def initial_population(
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
     allow_eye_mutation: bool = False,
+    eyes_on_root_only: bool = False,
     mesh_shape: str | None = None,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> list[Genotype]:
@@ -214,6 +215,7 @@ def initial_population(
             allow_slide_joint=allow_slide_joint,
             allow_root_mutation=allow_root_mutation,
             allow_eye_mutation=allow_eye_mutation,
+            eyes_on_root_only=eyes_on_root_only,
             mesh_shape=mesh_shape,
             topology_mutation_rate_min=topology_mutation_rate_min,
         )
@@ -233,6 +235,7 @@ def next_population(
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
     allow_eye_mutation: bool = False,
+    eyes_on_root_only: bool = False,
     mesh_shape: str | None = None,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> list[Genotype]:
@@ -249,6 +252,7 @@ def next_population(
         allow_slide_joint=allow_slide_joint,
         allow_root_mutation=allow_root_mutation,
         allow_eye_mutation=allow_eye_mutation,
+        eyes_on_root_only=eyes_on_root_only,
         mesh_shape=mesh_shape,
         topology_mutation_rate_min=topology_mutation_rate_min,
     )
@@ -267,6 +271,7 @@ def next_population_with_mutation_flags(
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
     allow_eye_mutation: bool = False,
+    eyes_on_root_only: bool = False,
     mesh_shape: str | None = None,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> tuple[list[Genotype], list[bool]]:
@@ -295,6 +300,7 @@ def next_population_with_mutation_flags(
             allow_slide_joint=allow_slide_joint,
             allow_root_mutation=allow_root_mutation,
             allow_eye_mutation=allow_eye_mutation,
+            eyes_on_root_only=eyes_on_root_only,
             mesh_shape=mesh_shape,
             topology_mutation_rate_min=topology_mutation_rate_min,
         )
@@ -323,6 +329,7 @@ def mutate_quietly(
     allow_slide_joint: bool = False,
     allow_root_mutation: bool = True,
     allow_eye_mutation: bool = False,
+    eyes_on_root_only: bool = False,
     mesh_shape: str | None = None,
     topology_mutation_rate_min: float = Genotype.DEFAULT_TOPOLOGY_MUTATION_RATE_MIN,
 ) -> None:
@@ -337,6 +344,7 @@ def mutate_quietly(
             allow_slide_joint=allow_slide_joint,
             allow_root_mutation=allow_root_mutation,
             allow_eye_mutation=allow_eye_mutation,
+            eyes_on_root_only=eyes_on_root_only,
             mesh_shape=mesh_shape,
             topology_mutation_rate_min=topology_mutation_rate_min,
         )
