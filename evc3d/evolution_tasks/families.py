@@ -113,6 +113,39 @@ class WalkingConfig(EvaluationConfig):
 
 
 @dataclass(frozen=True)
+class AtRestWalkingConfig(WalkingConfig):
+    """Walking config whose episode starts only once the creature is at rest.
+
+    After ``settle_seconds``, settling continues until the creature has kept
+    floor contact with root speed (linear and angular) at most ``rest_speed``
+    and every joint at most ``joint_rest_speed`` for ``rest_seconds``; then
+    velocities are zeroed and motors start. A creature still moving after
+    ``max_settle_seconds`` fails when ``require_rest`` is true; otherwise it
+    settles on with artificial damping until at rest, then starts (contacts use
+    condim 3, so rounded parts roll and rock with no rolling resistance and
+    some creatures never fully stop). Without this, a rigid, motorless body
+    that is still toppling when the fixed settle ends rolls on its rounded
+    parts through the whole episode and scores as a walker.
+    """
+
+    rest_seconds: float = 0.25
+    rest_speed: float = 0.01
+    joint_rest_speed: float = 0.05
+    max_settle_seconds: float = 10.0
+    require_rest: bool = True
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        for name in ("rest_seconds", "rest_speed", "joint_rest_speed"):
+            if getattr(self, name) <= 0.0:
+                raise ValueError(f"{name} must be greater than zero")
+        if self.max_settle_seconds < max(self.settle_seconds, self.rest_seconds):
+            raise ValueError(
+                "max_settle_seconds must cover both settle_seconds and rest_seconds"
+            )
+
+
+@dataclass(frozen=True)
 class FlyingConfig(EvaluationConfig):
     initial_floor_contact_policy: str = "no_contact"
     energy_weight: float = 1e-7

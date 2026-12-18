@@ -1277,3 +1277,102 @@ def test_eyes_on_root_only_option_reaches_the_mutation_options():
     assert mutation_options(cli.parse_args([*base, "--eyes-on-root-only"]))[
         "eyes_on_root_only"
     ] is True
+
+
+def test_evolve_defaults_to_the_ga():
+    args = evolve_cli.parse_args(["--threads", "1"])
+    assert args.algorithm == "ga"
+    assert args.descriptors is None and args.descriptor_ranges is None
+    assert args.target_resample == "generation"
+
+
+def test_evolve_map_elites_resolves_default_descriptors():
+    args = evolve_cli.parse_args(["--algorithm", "map-elites", "--threads", "1"])
+    assert args.descriptors == ["body_count", "total_volume"]
+    assert args.descriptor_bins == [20, 20]
+    assert args.descriptor_ranges == [[1.0, 21.0], [0.0, 1.0]]
+    assert args.target_resample == "fixed"
+
+
+def test_evolve_map_elites_accepts_custom_descriptors():
+    args = evolve_cli.parse_args([
+        "--algorithm", "map-elites", "--threads", "1",
+        "--descriptors", "body_count,mean_angular_speed",
+        "--descriptor-bins", "10,5",
+        "--descriptor-ranges", "1:11,0:2.5",
+    ])
+    assert args.descriptors == ["body_count", "mean_angular_speed"]
+    assert args.descriptor_bins == [10, 5]
+    assert args.descriptor_ranges == [[1.0, 11.0], [0.0, 2.5]]
+
+
+@pytest.mark.parametrize(
+    "argv,message",
+    [
+        (["--descriptors", "body_count"], "--descriptors requires --algorithm map-elites"),
+        (["--algorithm", "map-elites", "--task", "walking_cube"], "does not support contest tasks"),
+        (["--algorithm", "map-elites", "--task", "walking_predator_prey"], "does not support contest tasks"),
+        (["--algorithm", "map-elites", "--descriptors", "wingspan"], "unknown descriptor"),
+        (["--algorithm", "map-elites", "--descriptors", "mean_angular_speed"], "no default range"),
+        (["--algorithm", "map-elites", "--descriptor-ranges", "2:1,0:1"], "HIGH > LOW"),
+        (["--algorithm", "map-elites", "--record-mutant-type"], "--record-mutant-type"),
+        (
+            ["--algorithm", "map-elites", "--task", "swimming_target", "--target-resample", "generation"],
+            "--target-resample fixed",
+        ),
+        (
+            ["--algorithm", "map-elites", "--task", "flying_x", "--gradual-gravity-change=-1,-9"],
+            "--gradual-gravity-change",
+        ),
+    ],
+)
+def test_evolve_map_elites_rejects_unsupported_settings(argv, message, capsys):
+    with pytest.raises(SystemExit, match="2"):
+        evolve_cli.parse_args([*argv, "--threads", "1"])
+    assert message in capsys.readouterr().err
+
+
+def test_evolve_map_elites_target_task_keeps_targets_fixed():
+    args = evolve_cli.parse_args(
+        ["--algorithm", "map-elites", "--task", "swimming_target", "--threads", "1"]
+    )
+    assert args.target_resample == "fixed"
+
+
+def test_evolve_map_elites_run_writes_archive_and_metrics(monkeypatch, tmp_path, capsys):
+    def fake_evaluate_population(population, definition, executor, changed_by_mutation=None):
+        # Fitness and body count vary with the genotype, so cells differ.
+        return [
+            make_creature(
+                genotype, float(len(genotype.connections)),
+                body_count=1 + len(genotype.nodes), total_volume=0.1 * len(genotype.nodes),
+            )
+            for genotype in population
+        ]
+
+    monkeypatch.setattr(evolve_cli, "evaluate_population", fake_evaluate_population)
+    evolve_cli.main([
+        "--algorithm", "map-elites",
+        "--population-size", "4",
+        "--generations", "2",
+        "--threads", "1",
+        "--seed", "3",
+        "--output-dir", str(tmp_path),
+        # The fitness is faked above; real verification would rescore it.
+        "--no-verify-top",
+    ])
+    out = capsys.readouterr().out
+    assert "Algorithm            : MAP-Elites" in out
+    assert "body_count [1, 21) x 20  by  total_volume [0, 1) x 20   (400 cells)" in out
+    rows = [json.loads(line) for line in (tmp_path / "metrics.jsonl").read_text().splitlines()]
+    assert [row["generation"] for row in rows] == [0, 1, 2]
+    assert all(row["batch_size"] == 4 for row in rows)
+    assert rows[-1]["archive_filled"] >= rows[0]["archive_filled"] >= 1
+    index = json.loads((tmp_path / "archive" / "archive.json").read_text())
+    assert index["filled"] == rows[-1]["archive_filled"]
+    assert all((tmp_path / "archive" / entry["genotype"]).is_file() for entry in index["cells"])
+    best = json.loads((tmp_path / "best_metrics.json").read_text())
+    assert best["fitness"] == max(entry["fitness"] for entry in index["cells"])
+    config = json.loads((tmp_path / "config.json").read_text())
+    assert config["algorithm"] == "map-elites"
+    assert config["descriptor_ranges"] == [[1.0, 21.0], [0.0, 1.0]]

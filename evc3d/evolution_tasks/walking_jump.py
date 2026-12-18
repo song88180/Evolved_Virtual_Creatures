@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 
-from .families import WalkingConfig, walking_environment
+from .families import AtRestWalkingConfig, walking_environment
 from .shared import (
     EvaluationResult,
     ResultField,
@@ -19,30 +19,15 @@ TASK_ENVIRONMENT = replace(
 
 
 @dataclass(frozen=True)
-class WalkingJumpEvaluationConfig(WalkingConfig):
+class WalkingJumpEvaluationConfig(AtRestWalkingConfig):
     """Start from rest and score the peak regardless of landing posture."""
 
-    # Require continuous floor contact and low speeds before enabling motors.
-    rest_seconds: float = 0.25
-    rest_speed: float = 0.01
-    joint_rest_speed: float = 0.05
-    max_settle_seconds: float = 10.0
     min_center_height_fraction: float = 0.0
     energy_weight: float = 0.0
     angular_speed_weight: float = 0.0
     height_loss_weight: float = 0.0
     body_count_weight: float = 0.0
     volume_weight: float = 0.0
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        for name in ("rest_seconds", "rest_speed", "joint_rest_speed"):
-            if getattr(self, name) <= 0.0:
-                raise ValueError(f"{name} must be greater than zero")
-        if self.max_settle_seconds < max(self.settle_seconds, self.rest_seconds):
-            raise ValueError(
-                "max_settle_seconds must cover both settle_seconds and rest_seconds"
-            )
 
 
 @dataclass(frozen=True)

@@ -19,6 +19,12 @@ from .evolution_tasks.config import EnvironmentFamily, EvaluationConfig
 from .evolution_tasks.shared import DISALLOWED_COLLISION_REASON
 
 NUMERICAL_INSTABILITY_REASON = "Simulation became numerically unstable."
+# When a creature that need not rest (``require_rest`` false) is still moving
+# at ``max_settle_seconds``, settling continues for at most this long with
+# velocities decaying at this rate (1/s), so a rocker slides into the bottom
+# of its swing instead of being frozen partway up it with energy to spare.
+DAMPED_RELAX_SECONDS = 5.0
+DAMPED_RELAX_RATE = 4.0
 
 
 def start_episode(
@@ -161,7 +167,10 @@ def settle_model(
 
     Tasks with a rest window require continuous floor contact and low speeds
     for the root and all joints (m/s or rad/s). The window
-    can overlap the minimum settling time.
+    can overlap the minimum settling time. A creature not at rest by
+    ``max_settle_seconds`` fails, unless the config sets ``require_rest`` to
+    false: then it settles on with artificial damping (``_damped_relax``)
+    until at rest, its velocities are cleared, and the episode starts.
     """
     dt = model.opt.timestep
     minimum = math.ceil(config.settle_seconds / dt)
@@ -199,11 +208,43 @@ def settle_model(
                 mujoco.mj_forward(model, data)
                 return None
             quiet_steps = 0
+    if rest_steps and not getattr(config, "require_rest", True):
+        # A creature that rocks or rolls forever on its rounded parts (condim-3
+        # contacts have no rolling resistance) starts from a standstill at the
+        # bottom of its swing instead of failing, so it cannot coast for credit.
+        return _damped_relax(model, data, config, floor_id, rest_steps)
     if rest_steps:
         return (
             "Creature did not come to rest on the floor within "
             f"{config.max_settle_seconds:g} s."
         )
+    return None
+
+
+def _damped_relax(model, data, config, floor_id: int, rest_steps: int) -> str | None:
+    """Settle with artificial damping until at rest, then clear velocities.
+
+    Velocities decay by ``DAMPED_RELAX_RATE`` per second on top of the
+    physics, for at most ``DAMPED_RELAX_SECONDS`` or until the creature has
+    been at rest for ``rest_steps`` steps.
+    """
+    dt = model.opt.timestep
+    decay = math.exp(-DAMPED_RELAX_RATE * dt)
+    quiet_steps = 0
+    for _ in range(math.ceil(DAMPED_RELAX_SECONDS / dt)):
+        previous_time = float(data.time)
+        mujoco.mj_step(model, data)
+        data.qvel[:] *= decay
+        if config.disallow_collision and has_nonparent_self_collision(model, data):
+            return DISALLOWED_COLLISION_REASON
+        failure = simulation_failure_reason(data, previous_time, config)
+        if failure is not None:
+            return f"{failure} while settling."
+        quiet_steps = quiet_steps + 1 if _at_rest(model, data, config, floor_id) else 0
+        if quiet_steps >= rest_steps:
+            break
+    data.qvel[:] = 0.0
+    mujoco.mj_forward(model, data)
     return None
 
 

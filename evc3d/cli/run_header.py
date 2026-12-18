@@ -88,6 +88,8 @@ def format_run_header(
     settling = f"settle {cfg('settle_seconds')} s"
     if hasattr(config, "rest_seconds"):
         settling += f" minimum, {cfg('max_settle_seconds')} s timeout"
+        if not getattr(config, "require_rest", True):
+            settling += ", then start from standstill"
     lines += [
         "",
         _section("Scoring"),
@@ -125,8 +127,7 @@ def format_run_header(
     lines += [
         "",
         _section("Evolution"),
-        _row("Population", f"{args.population_size}        Generations : {args.generations} (+ generation 0)"),
-        _row("Elites", f"{args.elite_count}          Tournament  : {args.tournament_size}"),
+        *_algorithm_rows(args),
         _row(
             "Mutations",
             f"{args.min_mutations}-{args.max_mutations} per child      "
@@ -168,10 +169,38 @@ def format_run_header(
     return "\n".join(lines)
 
 
+def _algorithm_rows(args: argparse.Namespace) -> list[str]:
+    generations = f"{args.generations} (+ generation 0)"
+    if getattr(args, "algorithm", "ga") != "map-elites":
+        return [
+            _row("Population", f"{args.population_size}        Generations : {generations}"),
+            _row("Elites", f"{args.elite_count}          Tournament  : {args.tournament_size}"),
+        ]
+    axes = [
+        f"{name} [{low:g}, {high:g}) x {bins}"
+        for name, (low, high), bins in zip(
+            args.descriptors, args.descriptor_ranges, args.descriptor_bins
+        )
+    ]
+    cells = 1
+    for bins in args.descriptor_bins:
+        cells *= bins
+    return [
+        _row("Algorithm", "MAP-Elites (parents drawn uniformly from the archive)"),
+        _row("Batch size", f"{args.population_size}        Generations : {generations}"),
+        _row("Descriptors", "  by  ".join(axes) + f"   ({cells} cells)"),
+    ]
+
+
 def _verification_policy(args: argparse.Namespace, physics_substeps: int) -> str:
     verify_top = getattr(args, "verify_top", 0)
     if not verify_top:
         return "off"
+    if getattr(args, "algorithm", "ga") == "map-elites":
+        return (
+            f"archive entrants re-scored with {args.verify_integrator}, "
+            f"{physics_substeps * args.verify_substeps} substeps per control step"
+        )
     return (
         f"top {verify_top} re-scored with {args.verify_integrator}, "
         f"{physics_substeps * args.verify_substeps} substeps per control step"

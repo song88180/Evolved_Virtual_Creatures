@@ -2588,7 +2588,7 @@
       },
       "settle_model": {
         "Signature": "settle_model(model: mujoco.MjModel, data: mujoco.MjData, config: EvaluationConfig) -> str | None",
-        "Purpose": "Allow passive settling before controls and scoring. Tasks with rest_seconds require sustained low root and joint speeds while touching the floor. After at least settle_seconds, a successful start clears residual velocities. A timeout returns a failure reason.",
+        "Purpose": "Allow passive settling before controls and scoring. Tasks with rest_seconds require sustained low root and joint speeds while touching the floor. After at least settle_seconds, a successful start clears residual velocities. A timeout returns a failure reason, unless the config sets require_rest to False: then settling continues with artificial damping until the creature rests, velocities are cleared, and the episode starts.",
         "Parameters": {
           "model": {"Type": "mujoco.MjModel", "Default": "required", "Description": "Compiled MuJoCo model."},
           "data": {"Type": "mujoco.MjData", "Default": "required", "Description": "MuJoCo simulation state for the model."},
@@ -2847,6 +2847,38 @@
           "build_failed": {"Type": "bool", "Description": "True when the creature failed to build or simulate."},
           "disqualified": {"Type": "bool", "Description": "True when disqualified for disallowed self-collision."},
           "failure_reason": {"Type": "str | None", "Description": "Why the evaluation failed, or None."}
+        },
+        "Methods": {}
+      },
+      "AtRestWalkingConfig": {
+        "Purpose": "WalkingConfig whose episode starts only once the creature is at rest: after settle_seconds, settling continues until it keeps floor contact with low root and joint speeds for rest_seconds, then velocities are zeroed. Stops rigid, motorless bodies that are still toppling when a fixed settle ends from rolling through the episode as walkers. Used by walking_x, walking_away (require_rest False) and walking_jump (require_rest True).",
+        "Constructor": {},
+        "Attributes": {
+          "rest_seconds": {
+            "Type": "float",
+            "Default": "0.25",
+            "Description": "Consecutive seconds of floor contact with all speeds within tolerance before the episode starts."
+          },
+          "rest_speed": {
+            "Type": "float",
+            "Default": "0.01",
+            "Description": "Maximum root linear speed in m/s and angular speed in rad/s during rest."
+          },
+          "joint_rest_speed": {
+            "Type": "float",
+            "Default": "0.05",
+            "Description": "Maximum absolute joint velocity component in m/s or rad/s during rest."
+          },
+          "max_settle_seconds": {
+            "Type": "float",
+            "Default": "10.0",
+            "Description": "Maximum total passive settling time."
+          },
+          "require_rest": {
+            "Type": "bool",
+            "Default": "True",
+            "Description": "Whether a creature not at rest by max_settle_seconds fails; when False it settles on with artificial damping (simulation.DAMPED_RELAX_SECONDS, DAMPED_RELAX_RATE) until at rest, then starts (condim-3 contacts have no rolling resistance, so some rounded creatures never fully stop)."
+          }
         },
         "Methods": {}
       },
@@ -3293,7 +3325,7 @@
   },
   "evc3d.run_artifacts": {
     "Overview": {
-      "Purpose": "Run output for `evc3d evolve`: writes config.json, run_info.txt, the latest and all-time best genotypes, best_metrics.json, best_creature.xml, and optional generation_bests/generation_NNNN.json checkpoints into the run directory.",
+      "Purpose": "Run output for `evc3d evolve`: writes config.json, run_info.txt, the latest and all-time best genotypes, best_metrics.json, best_creature.xml, and optional generation_bests/generation_NNNN.json checkpoints into the run directory. With --algorithm map-elites, also archive/archive.json and archive/cells/.",
       "Main_Use_Cases": [
         "Save a run configuration for reproducibility",
         "Persist each generation's best creature and the all-time best"
@@ -3334,6 +3366,32 @@
           "save_generation_history": {"Type": "bool", "Default": "True", "Description": "Also write generation_bests/generation_NNNN.json."}
         },
         "Returns": {"Type": "None", "Description": "Nothing; writes files."},
+        "Raises": []
+      },
+      "save_archive": {
+        "Signature": "save_archive(run_dir: Path, archive: Archive, changed_cells: Sequence[tuple[int, ...]] | None = None) -> None",
+        "Purpose": "Write the MAP-Elites archive: archive/archive.json (axes, coverage, QD-score, and each filled cell's indices, descriptor values, bin bounds, fitness, genotype file, and metrics) and one archive/cells/cell_I_J.json genotype per occupant.",
+        "Parameters": {
+          "run_dir": {
+            "Type": "Path",
+            "Default": "required",
+            "Description": "Run output directory."
+          },
+          "archive": {
+            "Type": "Archive",
+            "Default": "required",
+            "Description": "Archive to save."
+          },
+          "changed_cells": {
+            "Type": "Sequence[tuple[int, ...]] | None",
+            "Default": "None",
+            "Description": "Cells whose genotype files to rewrite; None rewrites all."
+          }
+        },
+        "Returns": {
+          "Type": "None",
+          "Description": "Nothing; writes files."
+        },
         "Raises": []
       },
       "save_best_phenotype": {
@@ -4113,7 +4171,7 @@
       "WalkingEvaluationConfig": {
         "Purpose": "Frozen dataclass of simulation settings and fitness weights for walking_x land locomotion.",
         "Constructor": {
-          "Signature": "WalkingEvaluationConfig(settle_seconds: float = 1.0, max_creature_height: float = 10.0, min_center_height_fraction: float = 0.5, initial_floor_contact_policy: str = no_penetration, episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.001, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, height_loss_weight: float = 0.2, forward_speed_weight: float = 1.0, sideways_drift_weight: float = 0.1, upright_weight: float = 0.0) -> None",
+          "Signature": "WalkingEvaluationConfig(settle_seconds: float = 1.0, max_creature_height: float = 10.0, min_center_height_fraction: float = 0.5, initial_floor_contact_policy: str = no_penetration, episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.001, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, height_loss_weight: float = 0.2, rest_seconds: float = 0.25, rest_speed: float = 0.01, joint_rest_speed: float = 0.05, max_settle_seconds: float = 10.0, require_rest: bool = False, forward_speed_weight: float = 1.0, sideways_drift_weight: float = 0.1, upright_weight: float = 0.0) -> None",
           "Parameters": {
             "settle_seconds": {"Type": "float", "Default": "1.0", "Description": "Seconds to settle before the episode starts."},
             "max_creature_height": {"Type": "float", "Default": "10.0", "Description": "Start rule: maximum creature height in meters (0 disables)."},
@@ -4137,6 +4195,31 @@
             "energy_weight": {"Type": "float", "Default": "1e-07", "Description": "Fitness penalty per unit control energy."},
             "angular_speed_weight": {"Type": "float", "Default": "0.01", "Description": "Fitness penalty per unit mean angular speed."},
             "height_loss_weight": {"Type": "float", "Default": "0.2", "Description": "Fitness penalty per meter of center-of-mass height loss."},
+            "rest_seconds": {
+              "Type": "float",
+              "Default": "0.25",
+              "Description": "Consecutive seconds of floor contact with all speeds within tolerance before the episode starts."
+            },
+            "rest_speed": {
+              "Type": "float",
+              "Default": "0.01",
+              "Description": "Maximum root linear speed in m/s and angular speed in rad/s during rest."
+            },
+            "joint_rest_speed": {
+              "Type": "float",
+              "Default": "0.05",
+              "Description": "Maximum absolute joint velocity component in m/s or rad/s during rest."
+            },
+            "max_settle_seconds": {
+              "Type": "float",
+              "Default": "10.0",
+              "Description": "Maximum total passive settling time."
+            },
+            "require_rest": {
+              "Type": "bool",
+              "Default": "False",
+              "Description": "Whether a creature not at rest by max_settle_seconds fails; when False it settles on with artificial damping until at rest, then starts."
+            },
             "forward_speed_weight": {"Type": "float", "Default": "1.0", "Description": "Fitness weight on average forward speed."},
             "sideways_drift_weight": {"Type": "float", "Default": "0.1", "Description": "Fitness penalty per unit sideways drift speed."},
             "upright_weight": {"Type": "float", "Default": "0.0", "Description": "Fitness penalty per unit mean upright error (enabled by --upright-error)."}
@@ -4161,7 +4244,7 @@
       "WalkingAwayEvaluationConfig": {
         "Purpose": "Frozen dataclass of simulation settings and fitness weights for walking_away distance-from-origin fitness in the land environment.",
         "Constructor": {
-          "Signature": "WalkingAwayEvaluationConfig(settle_seconds: float = 1.0, max_creature_height: float = 10.0, min_center_height_fraction: float = 0.5, initial_floor_contact_policy: str = no_penetration, episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.001, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, height_loss_weight: float = 0.2, origin_speed_weight: float = 1.0) -> None",
+          "Signature": "WalkingAwayEvaluationConfig(settle_seconds: float = 1.0, max_creature_height: float = 10.0, min_center_height_fraction: float = 0.5, initial_floor_contact_policy: str = no_penetration, episode_seconds: float = 10.0, max_body_count: int = 500, self_collision: bool = False, disallow_collision: bool = False, target_direction: Sequence[float] = (1.0, 0.0, 0.0), body_count_weight: float = 0.001, volume_weight: float = 0.01, volume_penalty_cutoff: float = 0.1, min_body_volume: float = 1e-06, min_total_volume: float = 0.0, max_volume: float = 1.0, build_failure_fitness: float = -1000.0, max_abs_state_value: float = 1000000.0, max_abs_velocity: float = 1000.0, max_abs_acceleration: float = 100000.0, energy_weight: float = 1e-07, angular_speed_weight: float = 0.01, height_loss_weight: float = 0.2, rest_seconds: float = 0.25, rest_speed: float = 0.01, joint_rest_speed: float = 0.05, max_settle_seconds: float = 10.0, require_rest: bool = False, origin_speed_weight: float = 1.0) -> None",
           "Parameters": {
             "settle_seconds": {"Type": "float", "Default": "1.0", "Description": "Unscored time used to let the creature settle onto the floor."},
             "max_creature_height": {"Type": "float", "Default": "10.0", "Description": "Start rule: maximum creature height in meters (0 disables)."},
@@ -4185,6 +4268,31 @@
             "energy_weight": {"Type": "float", "Default": "1e-07", "Description": "Fitness penalty per unit control energy."},
             "angular_speed_weight": {"Type": "float", "Default": "0.01", "Description": "Fitness penalty per unit mean angular speed."},
             "height_loss_weight": {"Type": "float", "Default": "0.2", "Description": "Fitness penalty per meter of center-of-mass height loss."},
+            "rest_seconds": {
+              "Type": "float",
+              "Default": "0.25",
+              "Description": "Consecutive seconds of floor contact with all speeds within tolerance before the episode starts."
+            },
+            "rest_speed": {
+              "Type": "float",
+              "Default": "0.01",
+              "Description": "Maximum root linear speed in m/s and angular speed in rad/s during rest."
+            },
+            "joint_rest_speed": {
+              "Type": "float",
+              "Default": "0.05",
+              "Description": "Maximum absolute joint velocity component in m/s or rad/s during rest."
+            },
+            "max_settle_seconds": {
+              "Type": "float",
+              "Default": "10.0",
+              "Description": "Maximum total passive settling time."
+            },
+            "require_rest": {
+              "Type": "bool",
+              "Default": "False",
+              "Description": "Whether a creature not at rest by max_settle_seconds fails; when False it settles on with artificial damping until at rest, then starts."
+            },
             "origin_speed_weight": {"Type": "float", "Default": "1.0", "Description": "Reward multiplier for average speed away from the starting point."}
           },
           "Raises": []
@@ -5219,5 +5327,400 @@
       }
     },
     "Exceptions": {}
+  },
+  "evc3d.map_elites": {
+    "Overview": {
+      "Purpose": "MAP-Elites, the quality-diversity alternative to the generational GA (`evc3d evolve --algorithm map-elites`). An archive grid over a few descriptors (numeric result fields such as body_count and total_volume) keeps the fittest creature of each cell; each batch breeds children from parents drawn uniformly from the filled cells. Contest tasks are not supported.",
+      "Main_Use_Cases": [
+        "Resolve descriptor names, bins and ranges into archive axes",
+        "Insert scored creatures into the archive and read coverage and QD-score",
+        "Breed a batch of mutated children from the archive",
+        "Re-score archive entrants with finer physics"
+      ],
+      "Related_Modules": [
+        "evc3d.evolution",
+        "evc3d.cli",
+        "evc3d.run_artifacts",
+        "evc3d.evolution_tasks.shared"
+      ]
+    },
+    "Classes": {
+      "DescriptorAxis": {
+        "Purpose": "One archive dimension: a result field split into equal-width bins; values outside [low, high) fall in the first or last bin.",
+        "Constructor": {
+          "Signature": "DescriptorAxis(name: str, low: float, high: float, bins: int = DEFAULT_BINS) -> None",
+          "Parameters": {
+            "name": {
+              "Type": "str",
+              "Default": "required",
+              "Description": "Numeric result field read from each creature's result."
+            },
+            "low": {
+              "Type": "float",
+              "Default": "required",
+              "Description": "Lower edge of the first bin."
+            },
+            "high": {
+              "Type": "float",
+              "Default": "required",
+              "Description": "Upper edge of the last bin; must be finite and above low."
+            },
+            "bins": {
+              "Type": "int",
+              "Default": "DEFAULT_BINS",
+              "Description": "Number of equal-width bins, at least 1."
+            }
+          },
+          "Raises": [
+            "ValueError: bins < 1, or the range is not finite with high > low."
+          ]
+        },
+        "Attributes": {},
+        "Methods": {
+          "bin_index": {
+            "Signature": "bin_index(value: float) -> int",
+            "Purpose": "Return the bin holding value, clamping values outside the range.",
+            "Parameters": {
+              "value": {
+                "Type": "float",
+                "Default": "required",
+                "Description": "Descriptor value."
+              }
+            },
+            "Returns": {
+              "Type": "int",
+              "Description": "Bin index in [0, bins)."
+            },
+            "Raises": []
+          },
+          "bin_bounds": {
+            "Signature": "bin_bounds(index: int) -> tuple[float, float]",
+            "Purpose": "Return the [low, high) value range of a bin.",
+            "Parameters": {
+              "index": {
+                "Type": "int",
+                "Default": "required",
+                "Description": "Bin index."
+              }
+            },
+            "Returns": {
+              "Type": "tuple[float, float]",
+              "Description": "Lower and upper bin edges."
+            },
+            "Raises": []
+          }
+        }
+      },
+      "Archive": {
+        "Purpose": "The MAP-Elites grid: cells maps a tuple of bin indices (one per axis) to the fittest creature found for that cell. Failed builds, disqualified creatures, and non-finite fitness or descriptor values never enter.",
+        "Constructor": {
+          "Signature": "Archive(axes: tuple[DescriptorAxis, ...], cells: dict[tuple[int, ...], EvaluatedCreature] = <factory>) -> None",
+          "Parameters": {
+            "axes": {
+              "Type": "tuple[DescriptorAxis, ...]",
+              "Default": "required",
+              "Description": "Archive dimensions, usually from descriptor_axes."
+            },
+            "cells": {
+              "Type": "dict[tuple[int, ...], EvaluatedCreature]",
+              "Default": "default_factory=dict",
+              "Description": "Occupant of each filled cell."
+            }
+          },
+          "Raises": []
+        },
+        "Attributes": {
+          "size": {
+            "Type": "int",
+            "Description": "Total number of cells (product of the bin counts)."
+          }
+        },
+        "Methods": {
+          "descriptor": {
+            "Signature": "descriptor(creature: EvaluatedCreature) -> tuple[float, ...] | None",
+            "Purpose": "Return the creature's descriptor values, or None if it may not enter.",
+            "Parameters": {
+              "creature": {
+                "Type": "EvaluatedCreature",
+                "Default": "required",
+                "Description": "Scored creature."
+              }
+            },
+            "Returns": {
+              "Type": "tuple[float, ...] | None",
+              "Description": "One value per axis, or None."
+            },
+            "Raises": []
+          },
+          "cell_of": {
+            "Signature": "cell_of(creature: EvaluatedCreature) -> tuple[int, ...] | None",
+            "Purpose": "Return the cell the creature belongs to, or None if it may not enter.",
+            "Parameters": {
+              "creature": {
+                "Type": "EvaluatedCreature",
+                "Default": "required",
+                "Description": "Scored creature."
+              }
+            },
+            "Returns": {
+              "Type": "tuple[int, ...] | None",
+              "Description": "Bin index per axis, or None."
+            },
+            "Raises": []
+          },
+          "would_improve": {
+            "Signature": "would_improve(creature: EvaluatedCreature) -> bool",
+            "Purpose": "Whether inserting the creature would fill an empty cell or beat its occupant's fitness.",
+            "Parameters": {
+              "creature": {
+                "Type": "EvaluatedCreature",
+                "Default": "required",
+                "Description": "Scored creature."
+              }
+            },
+            "Returns": {
+              "Type": "bool",
+              "Description": "True when insert would place it."
+            },
+            "Raises": []
+          },
+          "insert": {
+            "Signature": "insert(creature: EvaluatedCreature) -> tuple[int, ...] | None",
+            "Purpose": "Place the creature if it fills or improves its cell; ties keep the occupant.",
+            "Parameters": {
+              "creature": {
+                "Type": "EvaluatedCreature",
+                "Default": "required",
+                "Description": "Scored creature."
+              }
+            },
+            "Returns": {
+              "Type": "tuple[int, ...] | None",
+              "Description": "The changed cell, or None."
+            },
+            "Raises": []
+          },
+          "insert_all": {
+            "Signature": "insert_all(creatures: Sequence[EvaluatedCreature]) -> list[tuple[int, ...]]",
+            "Purpose": "Insert creatures in order.",
+            "Parameters": {
+              "creatures": {
+                "Type": "Sequence[EvaluatedCreature]",
+                "Default": "required",
+                "Description": "Scored creatures, e.g. one batch."
+              }
+            },
+            "Returns": {
+              "Type": "list[tuple[int, ...]]",
+              "Description": "Distinct cells that changed, in first-change order."
+            },
+            "Raises": []
+          },
+          "best": {
+            "Signature": "best() -> EvaluatedCreature | None",
+            "Purpose": "Return the fittest creature in the archive.",
+            "Parameters": {},
+            "Returns": {
+              "Type": "EvaluatedCreature | None",
+              "Description": "None while the archive is empty."
+            },
+            "Raises": []
+          },
+          "coverage": {
+            "Signature": "coverage() -> float",
+            "Purpose": "Fraction of cells filled.",
+            "Parameters": {},
+            "Returns": {
+              "Type": "float",
+              "Description": "filled / size."
+            },
+            "Raises": []
+          },
+          "qd_score": {
+            "Signature": "qd_score() -> float",
+            "Purpose": "Sum of the occupants' fitness, the usual measure of archive quality.",
+            "Parameters": {},
+            "Returns": {
+              "Type": "float",
+              "Description": "Sum of fitness over filled cells."
+            },
+            "Raises": []
+          },
+          "sample_parent": {
+            "Signature": "sample_parent(rng: random.Random) -> EvaluatedCreature",
+            "Purpose": "Pick an occupant uniformly at random.",
+            "Parameters": {
+              "rng": {
+                "Type": "random.Random",
+                "Default": "required",
+                "Description": "Random generator; the only source of randomness."
+              }
+            },
+            "Returns": {
+              "Type": "EvaluatedCreature",
+              "Description": "One archive occupant."
+            },
+            "Raises": [
+              "ValueError: the archive is empty."
+            ]
+          }
+        }
+      }
+    },
+    "Functions": {
+      "numeric_result_fields": {
+        "Signature": "numeric_result_fields(result_type: type) -> list[str]",
+        "Purpose": "Return the int or float fields of a task result dataclass (without fitness), the names usable as descriptors.",
+        "Parameters": {
+          "result_type": {
+            "Type": "type",
+            "Default": "required",
+            "Description": "A task's result dataclass, TaskDefinition.result_type."
+          }
+        },
+        "Returns": {
+          "Type": "list[str]",
+          "Description": "Field names in declaration order."
+        },
+        "Raises": []
+      },
+      "descriptor_axes": {
+        "Signature": "descriptor_axes(names: Sequence[str], result_type: type, bins: Sequence[int] | None = None, ranges: Sequence[tuple[float, float]] | None = None) -> tuple[DescriptorAxis, ...]",
+        "Purpose": "Resolve descriptor names, bin counts, and ranges into archive axes.",
+        "Parameters": {
+          "names": {
+            "Type": "Sequence[str]",
+            "Default": "required",
+            "Description": "Descriptor names, numeric fields of result_type, without repeats."
+          },
+          "result_type": {
+            "Type": "type",
+            "Default": "required",
+            "Description": "The task's result dataclass."
+          },
+          "bins": {
+            "Type": "Sequence[int] | None",
+            "Default": "None",
+            "Description": "One bin count for every axis or one per name; None means DEFAULT_BINS."
+          },
+          "ranges": {
+            "Type": "Sequence[tuple[float, float]] | None",
+            "Default": "None",
+            "Description": "One (low, high) per name; None uses DEFAULT_DESCRIPTOR_RANGES."
+          }
+        },
+        "Returns": {
+          "Type": "tuple[DescriptorAxis, ...]",
+          "Description": "One axis per name."
+        },
+        "Raises": [
+          "ValueError: unknown, repeated or missing names, mismatched bins or ranges, or no default range."
+        ],
+        "Example": "axes = descriptor_axes(['body_count', 'total_volume'], task_definition('walking_x').result_type)"
+      },
+      "next_batch": {
+        "Signature": "next_batch(archive: Archive, batch_size: int, min_mutations: int, max_mutations: int, rng: random.Random, fallback_parent: Genotype, **mutation_kwargs: Any) -> list[Genotype]",
+        "Purpose": "Breed batch_size children from parents drawn uniformly from the archive; each gets at least one mutation and is redrawn up to MAX_MUTATION_ATTEMPTS times until it differs from its parent.",
+        "Parameters": {
+          "archive": {
+            "Type": "Archive",
+            "Default": "required",
+            "Description": "Archive to draw parents from."
+          },
+          "batch_size": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Number of children."
+          },
+          "min_mutations": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Fewest mutations per child (raised to 1)."
+          },
+          "max_mutations": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Most mutations per child."
+          },
+          "rng": {
+            "Type": "random.Random",
+            "Default": "required",
+            "Description": "Random generator; the only source of randomness."
+          },
+          "fallback_parent": {
+            "Type": "Genotype",
+            "Default": "required",
+            "Description": "Parent used while the archive is empty."
+          }
+        },
+        "Returns": {
+          "Type": "list[Genotype]",
+          "Description": "New child genotypes; archive members are not changed."
+        },
+        "Raises": []
+      },
+      "verify_candidates": {
+        "Signature": "verify_candidates(archive: Archive, evaluated: list[EvaluatedCreature], verification_definition: TaskDefinition, executor: Executor) -> int",
+        "Purpose": "Re-score with finer physics every creature that would enter the archive by its coarse score, each distinct genotype once, replacing results in place.",
+        "Parameters": {
+          "archive": {
+            "Type": "Archive",
+            "Default": "required",
+            "Description": "Current archive."
+          },
+          "evaluated": {
+            "Type": "list[EvaluatedCreature]",
+            "Default": "required",
+            "Description": "Batch scored with the task physics."
+          },
+          "verification_definition": {
+            "Type": "TaskDefinition",
+            "Default": "required",
+            "Description": "Task with the finer verification environment."
+          },
+          "executor": {
+            "Type": "Executor",
+            "Default": "required",
+            "Description": "Executor used to run the simulations."
+          }
+        },
+        "Returns": {
+          "Type": "int",
+          "Description": "Number of simulations run."
+        },
+        "Raises": []
+      },
+      "batch_summary": {
+        "Signature": "batch_summary(generation: int, archive: Archive, evaluated: list[EvaluatedCreature], changed_cells: Sequence[tuple[int, ...]]) -> dict[str, Any]",
+        "Purpose": "Summarize one batch and the archive for logging and metrics.jsonl: batch best and mean fitness, failures, cells changed, archive filled, coverage, QD-score, and the archive best.",
+        "Parameters": {
+          "generation": {
+            "Type": "int",
+            "Default": "required",
+            "Description": "Batch index (0 = initial population)."
+          },
+          "archive": {
+            "Type": "Archive",
+            "Default": "required",
+            "Description": "Archive after inserting the batch."
+          },
+          "evaluated": {
+            "Type": "list[EvaluatedCreature]",
+            "Default": "required",
+            "Description": "The batch's scored creatures."
+          },
+          "changed_cells": {
+            "Type": "Sequence[tuple[int, ...]]",
+            "Default": "required",
+            "Description": "Cells this batch filled or improved."
+          }
+        },
+        "Returns": {
+          "Type": "dict[str, Any]",
+          "Description": "JSON-ready summary."
+        },
+        "Raises": []
+      }
+    }
   }
 }

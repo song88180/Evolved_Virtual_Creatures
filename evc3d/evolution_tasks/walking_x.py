@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from .families import WalkingConfig, WalkingResult, walking_environment
+from .families import AtRestWalkingConfig, WalkingResult, walking_environment
 from .shared import (
     WALKING_RESULT_FIELDS,
     RolloutPolicy,
@@ -15,7 +15,11 @@ TASK_ENVIRONMENT = walking_environment("walking_x")
 
 
 @dataclass(frozen=True)
-class WalkingEvaluationConfig(WalkingConfig):
+class WalkingEvaluationConfig(AtRestWalkingConfig):
+    """Episodes start from rest, so motorless rolling scores nothing."""
+
+    # Rockers that never fully stop start from a standstill instead of failing.
+    require_rest: bool = False
     forward_speed_weight: float = 1.0
     sideways_drift_weight: float = 0.1
     upright_weight: float = 0.0

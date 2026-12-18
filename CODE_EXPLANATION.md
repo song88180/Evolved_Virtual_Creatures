@@ -33,6 +33,7 @@ The code is split by responsibility:
 - `evc3d/match.py`: one head-to-head match for contest tasks: two creatures and a cube in one MuJoCo model, placed, settled, run and measured (see "The Cube Contest").
 - `evc3d/competition.py`: scores a population of a contest task by matches between its creatures.
 - `evc3d/evolution.py`: population helpers for evolution: evaluate a population, select elites and tournament winners, mutate children, and summarize generations.
+- `evc3d/map_elites.py`: MAP-Elites, the quality-diversity alternative to the generational GA (see "Quality-Diversity: MAP-Elites").
 - `evc3d/run_artifacts.py`: the files `evc3d evolve` writes into a run directory (including `run_info.txt`, the settings summary built by `evc3d/cli/run_header.py`).
 - `evc3d/graph_analysis.py`: graph validation and node-count checks, plus `count_eye_instances` (how many eyes the phenotype will have).
 - `evc3d/phenotype.py`: MJCF phenotype generation, including body quaternions and rotated attachment placement.
@@ -413,6 +414,10 @@ Children attach on the mesh surface: the usual size-box face point (`parent_face
 
 Evolution reaches at most one mesh kind per run: `evc3d evolve --mesh-shape radial_mesh` (or `hull_mesh`, `superquadric`; also on `evc3d mutate`) lets shape mutations and fresh parts use that kind besides the simple shapes. A part turned mesh starts as a mesh that looks like its old shape (`genes.mesh_gene_for_primitive`); a mesh turned simple shape drops its mesh gene; parts never change from one mesh kind to another. Each mesh part adds `MESH_MUTATION_PATHS` (3) entries to the mutation pool, each applying one random operator (`mutation/mesh.py`): radial meshes nudge one radius, raise a smooth bulge or dent, smooth, or jitter; hull meshes move, add or remove a point; superquadrics perturb one exponent, taper, bend or twist. Without `--mesh-shape`, genotypes without meshes get no extra random draws, so earlier seeded runs reproduce exactly; a seed that already has mesh parts keeps evolving their mesh genes either way. `examples/mesh_radial.json`, `examples/mesh_hull.json` and `examples/mesh_superquadric.json` are the example creature with every part a mesh.
 
+## Starting Walkers at Rest
+
+`walking_x`, `walking_away` and `walking_jump` share `families.AtRestWalkingConfig`: settling does not end after a fixed time but once the creature has stayed on the floor with low root and joint speeds for `rest_seconds` (the thresholds are described under "Jumping"), and then its velocities are cleared. Before this, `walking_x` used a fixed one-second settle, and MAP-Elites found that more than half of a walking archive was rigid, motorless bodies still toppling when the episode began: contacts use condim 3, so rolling friction is ignored and rounded parts rolled through the whole episode, beating real walkers. Some creatures never fully stop for the same reason (they rock on ellipsoids), so `walking_x` and `walking_away` set `require_rest` false: at `max_settle_seconds` such a creature settles on for up to `DAMPED_RELAX_SECONDS` with its velocities decaying at `DAMPED_RELAX_RATE` per second (`simulation._damped_relax`), so it slides into the bottom of its swing; then its velocities are cleared and the episode starts. (Simply zeroing velocities at the timeout froze rockers partway up a swing, and with no rolling resistance that stored height kept them rocking about 0.4 m each way through the episode.) `walking_jump` keeps `require_rest` true, because its score is measured from a still takeoff. A creature balanced on an unstable pose can still topple once after the start; that gain is bounded by one fall and pays the height-loss penalty.
+
 ## Jumping
 
 `walking_jump` uses the walking floor and gravity. Before the controller starts, `simulation.settle_model` waits at least one second and requires 0.25 consecutive seconds of floor contact with low velocities. The root's linear and angular speeds must each stay at or below 0.01 m/s and 0.01 rad/s respectively. Each joint velocity component must stay within 0.05 m/s or rad/s. Any motion above these thresholds or loss of contact restarts the quiet period. After 10 seconds without settling, the start fails. Once settled, the simulation clears residual velocities and resets the clock for both scoring and playback.
@@ -472,6 +477,38 @@ Predator checkpoints use the normal run paths and prey checkpoints use the
 same names under `prey/`. The prey summary is nested under `prey` in each
 row of `metrics.jsonl`.
 
+## Quality-Diversity: MAP-Elites
+
+`evc3d evolve --algorithm map-elites` replaces the generational GA with
+MAP-Elites (Mouret & Clune 2015). Instead of ranking one population, it keeps
+an archive: a grid over a few *descriptors*, numbers that say what kind of
+creature something is rather than how good it is. Descriptors are numeric
+fields of the task's result dataclass (`map_elites.numeric_result_fields`);
+the default is `body_count` by `total_volume`, 20 by 20 bins, so the archive
+is a map of body plans. Each cell holds the fittest creature found for it, so
+a strong two-part creature cannot crowd out a weaker six-part one.
+
+Generation 0 scores the usual initial population. Every later generation is a
+batch of `--population-size` children: parents are drawn uniformly from the
+filled cells, mutated with the same `mutate_quietly` the GA uses (redrawn
+until the child differs from its parent, since an unchanged copy cannot
+improve its cell), scored with `evaluate_population`, and inserted; a child
+takes a cell only if it is empty or the child is strictly fitter. With
+verification on (the default), every creature about to enter the archive is
+first re-scored with the finer physics (`verify_candidates`), so occupants
+always hold verified scores. Failed builds, disqualified creatures, and
+non-finite values never enter.
+
+Archive scores must stay comparable across batches, so contest tasks (fitness
+relative to that generation's opponents), `--gradual-gravity-change`,
+`--light-response-schedule`, and per-generation target resampling are
+refused; target tasks keep fixed targets. Elites, tournaments and
+`--record-mutant-type` do not apply. Besides the usual best-genotype files,
+the run writes `archive/archive.json` (axes, coverage, QD-score, and each
+cell's descriptor, fitness, metrics and genotype path) and one genotype per
+cell under `archive/cells/`; any of them can be watched with `evc3d view`.
+Each `metrics.jsonl` row adds `archive_filled`, `coverage` and `qd_score`.
+
 ## Generated Output
 
 `evc3d build` writes `generated_creature.xml` by default. For the example genotype it contains:
@@ -489,6 +526,7 @@ The XML describes the body and world only; the controller runs in Python, so ope
 Natural places to grow:
 
 - Add crossover operations to combine two genotypes.
+- Grow MAP-Elites: CVT archives for more than two or three descriptors, computed morphology descriptors (elongation, tree depth), or curiosity-weighted parent selection.
 - Record mutation history across multiple mutation steps if longer evolutionary traces are needed.
 - Add or tune fitness functions in the task-specific modules under `evolution_tasks/`. Current CLI tasks are `swimming_x`, `walking_x`, `flying_x`, `swimming_away`, `walking_away`, `walking_jump`, `flying_away`, `swimming_target`, `walking_target`, `walking_cube`, and `walking_predator_prey`; the `_x` variants reward positive X-axis progress, the `_away` variants reward average speed away from the starting point, and `swimming_target` rewards reaching and staying at a light source. Flying tasks start above the floor, use horizontal speed, penalize center-of-mass height loss and earlier ground contact, and add a bonus when no ground contact occurs. A new task is a single module whose filename is its task name and which contains its config and result dataclasses, fitness callback, rollout policy, and `TASK_DEFINITION` (failed evaluations get a generic result from `failed_result`); lazy loading then supplies CLI discovery, shared evaluation dispatch, environment selection, and result presentation metadata without registration side effects.
 

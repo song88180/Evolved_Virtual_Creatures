@@ -27,7 +27,18 @@ from ..evolution import (
 from ..genes import CONTROL_MODES
 from ..genotype import Genotype
 from ..genotype_io import convert_control_mode, load_genotype_from_json
+from ..map_elites import (
+    DEFAULT_BINS,
+    DEFAULT_DESCRIPTOR_RANGES,
+    DEFAULT_DESCRIPTORS,
+    Archive,
+    batch_summary,
+    descriptor_axes,
+    next_batch,
+    verify_candidates,
+)
 from ..run_artifacts import (
+    save_archive,
     save_generation_checkpoint,
     save_run_config,
     save_run_info,
@@ -56,6 +67,7 @@ DEFAULT_RUNS_DIR = Path("runs")
 # dt=0.0001 speed; 3 diverges on many otherwise-stable creatures.
 DEFAULT_VERIFY_SUBSTEPS = 4
 TARGET_RESAMPLE_MODES = ("generation", "fixed")
+ALGORITHMS = ("ga", "map-elites")
 
 __all__ = ["DEFAULT_GENOTYPE_PATH", "load_genotype_from_json", "parse_args", "run"]
 
@@ -120,21 +132,36 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     parser.add_argument(
         "--target-resample",
         choices=TARGET_RESAMPLE_MODES,
-        default="generation",
+        default=None,
         help=(
             "Target tasks: draw new target positions every generation (from "
             "--seed, --target-seed and the generation), or keep the "
-            "--target-seed positions for the whole run."
+            "--target-seed positions for the whole run. MAP-Elites needs "
+            "fixed. (default: generation; fixed with --algorithm map-elites)"
         ),
     )
     add_mutation_arguments(parser)
 
     group = parser.add_argument_group("evolution")
     group.add_argument(
+        "--algorithm",
+        choices=ALGORITHMS,
+        default="ga",
+        help=(
+            "ga: generational GA with elites and tournament selection. "
+            "map-elites: quality-diversity; keep the fittest creature of each "
+            "descriptor cell (see --descriptors) and breed from all of them. "
+            "map-elites does not support contest tasks."
+        ),
+    )
+    group.add_argument(
         "--population-size",
         type=int,
         default=100,
-        help="Number of creatures per generation, per role for walking_predator_prey.",
+        help=(
+            "Number of creatures per generation, per role for "
+            "walking_predator_prey. With map-elites, the children bred per batch."
+        ),
     )
     group.add_argument(
         "--generations",
@@ -186,7 +213,8 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
             "score, repeating until the N best are all verified. Blocks "
             "creatures that only score well because of integration error. "
             "On by default; without N, verifies --elite-count creatures. "
-            "--verify-top 0 or --no-verify-top turns it off. "
+            "--verify-top 0 or --no-verify-top turns it off. With map-elites, "
+            "any N re-scores every creature about to enter the archive. "
             "(default: --elite-count)"
         ),
     )
@@ -213,6 +241,46 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         "--title",
         default=None,
         help="Title of this evolution run. (default: <task>_<timestamp>)",
+    )
+
+    group = parser.add_argument_group(
+        "map-elites", "Archive settings for --algorithm map-elites."
+    )
+    group.add_argument(
+        "--descriptors",
+        type=_parse_names,
+        default=None,
+        metavar="NAME[,NAME...]",
+        help=(
+            "Numeric result fields that define the archive grid, e.g. "
+            "body_count,total_volume or body_count,mean_angular_speed. "
+            f"(default: {','.join(DEFAULT_DESCRIPTORS)})"
+        ),
+    )
+    group.add_argument(
+        "--descriptor-bins",
+        type=_parse_bins,
+        default=None,
+        metavar="N[,N...]",
+        help=(
+            "Bins per descriptor: one count for all, or one per descriptor. "
+            f"(default: {DEFAULT_BINS})"
+        ),
+    )
+    group.add_argument(
+        "--descriptor-ranges",
+        type=_parse_ranges,
+        default=None,
+        metavar="LOW:HIGH[,LOW:HIGH...]",
+        help=(
+            "Value range per descriptor; values outside fall in the edge bins. "
+            "Needed for descriptors without a default range. (default: "
+            + ", ".join(
+                f"{name} {low:g}:{high:g}"
+                for name, (low, high) in DEFAULT_DESCRIPTOR_RANGES.items()
+            )
+            + ")"
+        ),
     )
     group.add_argument(
         "--seed",
@@ -271,13 +339,15 @@ def validate(args: argparse.Namespace) -> None:
     """Raise ValueError when evolution arguments are inconsistent."""
     if args.override_control_mode and args.control_mode is None:
         raise ValueError("--override-control-mode requires --control-mode")
+    _validate_algorithm(args)
     if args.population_size < 1:
         raise ValueError("--population-size must be at least 1")
     if args.threads < 1:
         raise ValueError("--threads must be at least 1")
     if args.generations < 0:
         raise ValueError("--generations must be non-negative")
-    if not 0 <= args.elite_count <= args.population_size:
+    map_elites = args.algorithm == "map-elites"
+    if not map_elites and not 0 <= args.elite_count <= args.population_size:
         raise ValueError("--elite-count must be between 0 and population size")
     if args.tournament_size < 1:
         raise ValueError("--tournament-size must be at least 1")
@@ -303,7 +373,13 @@ def validate(args: argparse.Namespace) -> None:
         if args.verify_top:
             raise ValueError("--verify-top does not apply to contest tasks")
         args.verify_top = 0
-    if args.verify_top is None:
+    if map_elites:
+        # MAP-Elites verifies every archive entrant, so --verify-top is only
+        # on (any N > 0) or off (0).
+        if args.verify_top is not None and args.verify_top < 0:
+            raise ValueError("--verify-top must be non-negative")
+        args.verify_top = 1 if args.verify_top is None else min(args.verify_top, 1)
+    elif args.verify_top is None:
         # The default and bare --verify-top: verify exactly the creatures kept
         # as elites. Without verification the coarse task physics lets
         # creatures score through integration error (runs/exploit_study).
@@ -427,6 +503,12 @@ def run(args: argparse.Namespace) -> None:
     save_run_info(run_dir, header)
     print(header)
 
+    if args.algorithm == "map-elites":
+        _run_map_elites(
+            args, definition, population, seed_genotype, run_dir, rng, mutation_kwargs
+        )
+        return
+
     with (
         ProcessPoolExecutor(max_workers=args.threads) as executor,
         metrics_path.open("w") as metrics_file,
@@ -534,6 +616,185 @@ def run(args: argparse.Namespace) -> None:
     else:
         print(f"Best genotype: {run_dir / 'best_genotype.json'}")
     print(f"Metrics: {metrics_path}")
+
+
+def _validate_algorithm(args: argparse.Namespace) -> None:
+    """Check and resolve the options that depend on --algorithm."""
+    map_elites = args.algorithm == "map-elites"
+    if not map_elites:
+        for option in ("descriptors", "descriptor_bins", "descriptor_ranges"):
+            if getattr(args, option) is not None:
+                raise ValueError(
+                    f"--{option.replace('_', '-')} requires --algorithm map-elites"
+                )
+        if args.target_resample is None:
+            args.target_resample = "generation"
+        return
+    task = task_definition(args.task)
+    if task.is_contest:
+        raise ValueError(
+            "--algorithm map-elites does not support contest tasks: their "
+            "fitness is relative to each generation's opponents"
+        )
+    if args.gradual_gravity_change is not None:
+        raise ValueError("--gradual-gravity-change does not work with --algorithm map-elites")
+    if args.light_response_schedule is not None:
+        raise ValueError("--light-response-schedule does not work with --algorithm map-elites")
+    if args.target_resample == "generation":
+        raise ValueError(
+            "--algorithm map-elites needs --target-resample fixed: archive "
+            "scores must stay comparable across batches"
+        )
+    args.target_resample = "fixed"
+    if args.record_mutant_type:
+        raise ValueError("--record-mutant-type does not work with --algorithm map-elites")
+    if args.descriptors is None:
+        args.descriptors = list(DEFAULT_DESCRIPTORS)
+    axes = descriptor_axes(
+        args.descriptors,
+        task.result_type,
+        bins=args.descriptor_bins,
+        ranges=args.descriptor_ranges,
+    )
+    # Record the resolved grid in config.json and the run header.
+    args.descriptor_bins = [axis.bins for axis in axes]
+    args.descriptor_ranges = [[axis.low, axis.high] for axis in axes]
+
+
+def _archive_axes(args: argparse.Namespace, definition) -> tuple:
+    return descriptor_axes(
+        args.descriptors,
+        definition.result_type,
+        bins=args.descriptor_bins,
+        ranges=args.descriptor_ranges,
+    )
+
+
+def _run_map_elites(
+    args: argparse.Namespace,
+    definition,
+    population: list[Genotype],
+    seed_genotype: Genotype,
+    run_dir: Path,
+    rng: random.Random,
+    mutation_kwargs: dict,
+) -> None:
+    """Run MAP-Elites: score a batch, fill the archive, breed the next batch.
+
+    Generation 0 scores the initial population; each later generation scores
+    ``--population-size`` children of parents drawn uniformly from the
+    archive. With verification on, every creature about to enter the archive
+    is first re-scored with the finer physics (see ``verify_candidates``).
+    """
+    archive = Archive(_archive_axes(args, definition))
+    verification_definition = None
+    if args.verify_top:
+        verification_definition = replace(
+            definition,
+            environment=_verification_environment(definition.environment, args),
+        )
+    metrics_path = run_dir / "metrics.jsonl"
+    with (
+        ProcessPoolExecutor(max_workers=args.threads) as executor,
+        metrics_path.open("w") as metrics_file,
+    ):
+        for generation in range(args.generations + 1):
+            evaluated = evaluate_population(population, definition, executor)
+            simulations = None
+            if verification_definition is not None:
+                simulations = verify_candidates(
+                    archive, evaluated, verification_definition, executor
+                )
+            changed = archive.insert_all(evaluated)
+            summary = batch_summary(generation, archive, evaluated, changed)
+            if simulations is not None:
+                summary["verification_simulations"] = simulations
+            batch_best = max(evaluated, key=lambda creature: creature.fitness)
+            save_generation_checkpoint(
+                run_dir,
+                generation,
+                batch_best,
+                archive.best() or batch_best,
+                definition,
+                save_generation_history=_should_save_generation_history(
+                    generation,
+                    args.save_genotype_every_n,
+                    latest_best_only=args.latest_best_only,
+                ),
+            )
+            save_archive(run_dir, archive, changed)
+            print(_format_map_elites_progress(summary))
+            metrics_file.write(json.dumps(summary) + "\n")
+            metrics_file.flush()
+            if generation == args.generations:
+                break
+            population = next_batch(
+                archive,
+                args.population_size,
+                args.min_mutations,
+                args.max_mutations,
+                rng,
+                seed_genotype,
+                **mutation_kwargs,
+            )
+    print(f"Best genotype: {run_dir / 'best_genotype.json'}")
+    print(f"Archive: {run_dir / 'archive' / 'archive.json'}")
+    print(f"Metrics: {metrics_path}")
+
+
+def _format_map_elites_progress(summary: dict) -> str:
+    """Return the one-line progress report printed after each MAP-Elites batch."""
+    progress = (
+        f"gen={summary['generation']:04d} "
+        f"batch_best={summary['best_fitness']:.6f} "
+        f"best={summary.get('best_ever_fitness', float('nan')):.6f} "
+        f"cells={summary['archive_filled']}/{summary['archive_size']} "
+        f"({summary['coverage']:.1%}) "
+        f"qd={summary['qd_score']:.4f} "
+        f"changed={summary['cells_changed']} "
+        f"failures={summary['build_failures']} "
+        f"disqualified={summary['disqualifications']}"
+    )
+    if "verification_simulations" in summary:
+        progress += f" verified={summary['verification_simulations']}"
+    return progress
+
+
+def _parse_names(value: str) -> list[str]:
+    """Parse a comma-separated list of descriptor names."""
+    names = [name.strip() for name in value.split(",") if name.strip()]
+    if not names:
+        raise argparse.ArgumentTypeError("--descriptors needs at least one name")
+    return names
+
+
+def _parse_bins(value: str) -> list[int]:
+    """Parse one or more comma-separated positive bin counts."""
+    try:
+        bins = [int(part) for part in value.split(",")]
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("--descriptor-bins must be integers") from error
+    if any(count < 1 for count in bins):
+        raise argparse.ArgumentTypeError("--descriptor-bins must be at least 1")
+    return bins
+
+
+def _parse_ranges(value: str) -> list[list[float]]:
+    """Parse comma-separated LOW:HIGH descriptor ranges."""
+    ranges = []
+    for part in value.split(","):
+        try:
+            low, high = (float(number) for number in part.split(":"))
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(
+                "--descriptor-ranges must be LOW:HIGH[,LOW:HIGH...], e.g. 1:21,0:1"
+            ) from error
+        if not high > low:
+            raise argparse.ArgumentTypeError(
+                f"--descriptor-ranges needs HIGH > LOW, got {part}"
+            )
+        ranges.append([low, high])
+    return ranges
 
 
 def _format_generation_progress(
